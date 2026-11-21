@@ -1776,6 +1776,10 @@ export class InteractiveMode implements InteractiveModeContext {
 	// Loop reset guards treat a pending entry as active, and a concurrent /vibe
 	// command awaits it instead of dispatching its prompt on the stale toolset.
 	#vibeModeEntry: Promise<void> | undefined;
+	// In-flight #exitVibeMode promise: a concurrent exit (a second /vibe toggle
+	// or an extension sessionModes exit) joins it instead of running teardown
+	// again, which would restore an already-cleared snapshot as an empty toolset.
+	#vibeModeExit: Promise<void> | undefined;
 	// FIFO tail + live count for concurrent /vibe skill dispatches. A skill
 	// prompt yields on its file read before the turn reserves, so each skill
 	// links behind its predecessor (arrival order) while the count — visible
@@ -7272,31 +7276,44 @@ export class InteractiveMode implements InteractiveModeContext {
 	}
 
 	async #exitVibeMode(): Promise<void> {
+		const inFlight = this.#vibeModeExit;
+		if (inFlight) {
+			await inFlight;
+			return;
+		}
 		if (!this.vibeModeEnabled) {
 			return;
 		}
-		// Tear down with the queued-message drain suppressed: aborting the active
-		// turn would otherwise let a queued user steer/follow-up restart on the
-		// still-live Vibe tools before this teardown removes them (issue #8326).
-		let killed = 0;
-		await this.session.runModeExitTeardown(async () => {
-			if (this.session.isStreaming) {
-				await this.session.abort();
-			}
-			killed = await VibeSessionRegistry.global().killAll(this.#vibeParentSession(), this.#vibeModeOwnerScope);
-			await this.session.deactivateVibeTools(this.#vibeModePreviousTools ?? []);
-			this.session.setVibeModeState(undefined);
-		});
-		this.vibeModeEnabled = false;
-		this.#vibeModePreviousTools = undefined;
-		this.#vibeModeOwnerScope = undefined;
-		this.lastAssistantUsage = undefined;
-		this.#updateVibeModeStatus();
-		this.showStatus(
-			killed > 0
-				? `Vibe mode disabled. Killed ${killed} worker session${killed === 1 ? "" : "s"}.`
-				: "Vibe mode disabled.",
-		);
+		const exit = (async () => {
+			// Tear down with the queued-message drain suppressed: aborting the active
+			// turn would otherwise let a queued user steer/follow-up restart on the
+			// still-live Vibe tools before this teardown removes them (issue #8326).
+			let killed = 0;
+			await this.session.runModeExitTeardown(async () => {
+				if (this.session.isStreaming) {
+					await this.session.abort();
+				}
+				killed = await VibeSessionRegistry.global().killAll(this.#vibeParentSession(), this.#vibeModeOwnerScope);
+				await this.session.deactivateVibeTools(this.#vibeModePreviousTools ?? []);
+				this.session.setVibeModeState(undefined);
+			});
+			this.vibeModeEnabled = false;
+			this.#vibeModePreviousTools = undefined;
+			this.#vibeModeOwnerScope = undefined;
+			this.lastAssistantUsage = undefined;
+			this.#updateVibeModeStatus();
+			this.showStatus(
+				killed > 0
+					? `Vibe mode disabled. Killed ${killed} worker session${killed === 1 ? "" : "s"}.`
+					: "Vibe mode disabled.",
+			);
+		})();
+		this.#vibeModeExit = exit;
+		try {
+			await exit;
+		} finally {
+			if (this.#vibeModeExit === exit) this.#vibeModeExit = undefined;
+		}
 	}
 
 	async #handleGoalBudgetCommand(rawBudget: string): Promise<void> {

@@ -953,6 +953,34 @@ describe("InteractiveMode vibe mode toggle", () => {
 		expect(promptCalls).toEqual(["first prompt", "second prompt"]);
 	});
 
+	it("runs teardown once when two /vibe exits overlap and a second killAll would resolve late", async () => {
+		await session.setActiveToolsByName(["read", "todo"]);
+		await mode.handleVibeModeCommand();
+		expect(mode.vibeModeEnabled).toBe(true);
+
+		// The first killAll resolves at once; any later one parks on a gate that
+		// opens only after the first exit has restored tools and cleared its
+		// snapshot, the window where a duplicate teardown restores an empty set.
+		const lateKill = Promise.withResolvers<void>();
+		const killAll = vi.spyOn(VibeSessionRegistry.global(), "killAll").mockImplementation(async () => {
+			if (killAll.mock.calls.length > 1) await lateKill.promise;
+			return 0;
+		});
+		const showStatus = vi.spyOn(mode, "showStatus").mockImplementation(() => {});
+
+		const first = mode.handleVibeModeCommand();
+		const second = mode.handleVibeModeCommand();
+		expect(await first).toBe(false);
+		lateKill.resolve();
+		expect(await second).toBe(false);
+
+		expect(mode.vibeModeEnabled).toBe(false);
+		expect(session.getActiveToolNames().toSorted()).toEqual(["read", "todo"]);
+		expect(session.getAllToolNames().toSorted()).toEqual(["read", "todo"]);
+		expect(killAll).toHaveBeenCalledTimes(1);
+		expect(showStatus.mock.calls.filter(([message]) => message === "Vibe mode disabled.")).toHaveLength(1);
+	});
+
 	it("orders a skill vibe prompt before a concurrent plain prompt", async () => {
 		const gate = Promise.withResolvers<void>();
 		vi.spyOn(session, "activateVibeTools").mockImplementation(() => gate.promise);
