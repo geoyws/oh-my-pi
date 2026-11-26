@@ -308,7 +308,11 @@ export class ModelControls {
 			`${targetModel.provider}/${targetModel.id}`,
 			options?.prewalk ? PREWALK_MODEL_CHANGE_ROLE : options?.ephemeral ? EPHEMERAL_MODEL_CHANGE_ROLE : "temporary",
 		);
-		this.#host.settings.getStorage()?.recordModelUsage(`${targetModel.provider}/${targetModel.id}`);
+		// Only a user's pick counts as recent use: an automatic switch (context
+		// promotion, prewalk) must not reorder which provider a bare id resolves to.
+		if (selection === "explicit") {
+			this.#host.settings.getStorage()?.recordModelUsage(`${targetModel.provider}/${targetModel.id}`);
+		}
 
 		// Apply explicit thinking level if given; otherwise prefer the model's
 		// configured defaultLevel; otherwise re-clamp the current level (or auto).
