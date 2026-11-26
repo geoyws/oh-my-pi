@@ -27,13 +27,14 @@ import { resolveModelCacheProviderId } from "@oh-my-pi/pi-catalog/provider-model
 import type { ModelSpec } from "@oh-my-pi/pi-catalog/types";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { parseModelString } from "@oh-my-pi/pi-tui/overlays/model-selector";
-import { parseModelPattern } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
+import { parseModelPattern, resolveCliModel } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { editVariantForModel } from "@oh-my-pi/pi-coding-agent/utils/edit-mode";
 import { ExtensionRuntime, loadExtensionFromFactory } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/loader";
 import { ExtensionRunner } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/runner";
 import { initTheme } from "@oh-my-pi/pi-tui/theme";
 import { AgentSession, type AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { AgentStorage } from "@oh-my-pi/pi-coding-agent/session/agent-storage";
 import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
 import {
 	type ServingModel,
@@ -446,6 +447,54 @@ describe("AgentSession retry fallback", () => {
 				role: "default",
 			},
 		]);
+	});
+
+	it("keeps an automatic fallback rung out of recent model use, so a bare id stays on the preferred provider", async () => {
+		// 2026-11-26 on @@hal: one Codex usage-limit fallback onto the paid `openai` rung recorded
+		// `openai/<id>` as recently used, and recent use outranks provider priority, so every later
+		// bare `--model <id>` went to the unfunded API key instead of the ChatGPT plan.
+		const primaryModel = getBundledModel("openai-codex", "gpt-5.6-sol");
+		const fallbackModel = getBundledModel("openai", "gpt-5.6-sol");
+		if (!primaryModel || !fallbackModel) throw new Error("Expected bundled test models to exist");
+		const storage = await AgentStorage.open(path.join(tempDir.path(), "mru-fallback.db"));
+		try {
+			const requestedModels: string[] = [];
+			const settings = Settings.isolated(
+				{
+					"compaction.enabled": false,
+					"retry.baseDelayMs": 5,
+					"retry.fallbackChains": { default: [`${fallbackModel.provider}/${fallbackModel.id}`] },
+				},
+				{ storage },
+			);
+			settings.setModelRole("default", `${primaryModel.provider}/${primaryModel.id}`);
+			session = new AgentSession({
+				agent: createFallbackAgent(primaryModel, requestedModels),
+				sessionManager: SessionManager.inMemory(),
+				settings,
+				modelRegistry,
+			});
+
+			await session.prompt("Recover on the fallback rung");
+			await session.waitForIdle();
+
+			expect(requestedModels).toEqual(["openai-codex/gpt-5.6-sol", "openai/gpt-5.6-sol"]);
+			expect(storage.getModelUsageOrder()).not.toContain("openai/gpt-5.6-sol");
+			// The registry lists the paid provider first; only provider priority puts Codex ahead.
+			const resolved = resolveCliModel({
+				cliModel: "gpt-5.6-sol",
+				modelRegistry: {
+					getAll: () => [fallbackModel, primaryModel],
+					getAvailable: () => [fallbackModel, primaryModel],
+				},
+				settings,
+			});
+			expect(resolved.model?.provider).toBe("openai-codex");
+		} finally {
+			await session?.dispose();
+			session = undefined;
+			AgentStorage.close();
+		}
 	});
 
 	it("re-syncs the edit-mode system prompt after a retry-fallback model swap", async () => {
