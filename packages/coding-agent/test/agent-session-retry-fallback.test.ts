@@ -5941,18 +5941,24 @@ describe("AgentSession retry fallback", () => {
 			},
 		});
 
-		const settings = Settings.isolated({
-			"compaction.enabled": true,
-			"compaction.methodOrder": ["soft"],
-			"compaction.thresholdPercent": 80,
-			"compaction.thresholdTokens": -1,
-			"contextPromotion.enabled": true,
-			"retry.baseDelayMs": 5,
-			"retry.fallbackChains": {
-				default: [`${fallbackModel.provider}/${fallbackModel.id}`],
+		// Shared storage records model use: none of the fallback, the cooldown revert or the
+		// context promotion below is a user's pick, so recent use must stay empty (omp t-a1362bea).
+		const storage = await AgentStorage.open(path.join(tempDir.path(), "revert-overflow-mru.db"));
+		const settings = Settings.isolated(
+			{
+				"compaction.enabled": true,
+				"compaction.methodOrder": ["soft"],
+				"compaction.thresholdPercent": 80,
+				"compaction.thresholdTokens": -1,
+				"contextPromotion.enabled": true,
+				"retry.baseDelayMs": 5,
+				"retry.fallbackChains": {
+					default: [`${fallbackModel.provider}/${fallbackModel.id}`],
+				},
+				"retry.fallbackRevertPolicy": "cooldown-expiry",
 			},
-			"retry.fallbackRevertPolicy": "cooldown-expiry",
-		});
+			{ storage },
+		);
 		settings.setModelRole("default", `${primaryModel.provider}/${primaryModel.id}`);
 
 		session = new AgentSession({
@@ -5989,6 +5995,10 @@ describe("AgentSession retry fallback", () => {
 		// The 4000-window primary is only ever hit by the initial rate-limited
 		// request — never by an over-window continuation after the revert.
 		expect(requestedModels.filter(id => id === `${primaryModel.provider}/${primaryModel.id}`)).toHaveLength(1);
+		expect(storage.getModelUsageOrder()).toEqual([]);
+		await session.dispose();
+		session = undefined;
+		AgentStorage.close();
 	});
 
 	it("does not send oversized context to a smaller retry fallback model", async () => {
