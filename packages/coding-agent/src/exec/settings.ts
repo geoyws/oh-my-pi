@@ -304,8 +304,9 @@ const NO_ENV_PASSTHROUGH: string[] = [];
 
 /**
  * Extra environment names every child process OMP starts (bash tool shells, JS
- * eval workers, MCP stdio servers, plugin installs) may inherit beyond the
- * built-in allowlist. Credentials listed here reach all of them (kb omp t-2b5e0f2c).
+ * eval workers, the Python eval kernel, MCP stdio servers, plugin installs) may
+ * inherit beyond the built-in allowlist. Credentials listed here reach all of
+ * them (kb omp t-2b5e0f2c).
  */
 export const cfgSubprocessEnvPassthrough = register({
 	id: "subprocess.envPassthrough",

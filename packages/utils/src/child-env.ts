@@ -1,8 +1,9 @@
 /**
  * Allowlisted environment for processes OMP starts on the agent's behalf
- * (bash tool shells, JS eval workers, MCP stdio servers, plugin package
- * managers). Anything an agent runs there — a package install script, a test,
- * a prompt-injected command — can read and exfiltrate its environment, and
+ * (bash tool shells, JS eval workers, the Python eval kernel, MCP stdio
+ * servers, plugin package managers). Anything an agent runs there — a package
+ * install script, a test, a prompt-injected command — can read and exfiltrate
+ * its environment, and
  * output redaction does not stop network egress. So children receive only
  * names they need to work (paths, locale, terminal, toolchain roots) plus the
  * names the user lists in `subprocess.envPassthrough`; provider and infra
@@ -155,6 +156,15 @@ export function setChildEnvPassthrough(names: readonly string[]): void {
 	);
 }
 
+/**
+ * Whether the user listed `name` in `subprocess.envPassthrough`. Every child-env
+ * filter (this module's {@link filterChildEnv}, the Python eval kernel's) asks
+ * here, so one setting reaches every child the same way.
+ */
+export function isChildEnvPassthrough(name: string): boolean {
+	return passthroughNames.has(process.platform === "win32" ? name.toUpperCase() : name);
+}
+
 /** The allowlisted subset of `env` for a child process OMP starts. */
 export function filterChildEnv(env: Record<string, string | undefined>): Record<string, string> {
 	const result: Record<string, string> = {};
@@ -165,7 +175,7 @@ export function filterChildEnv(env: Record<string, string | undefined>): Record<
 		const name = caseInsensitive ? key.toUpperCase() : key;
 		const allowed =
 			Object.hasOwn(CHILD_ENV_ALLOW, name) ||
-			passthroughNames.has(name) ||
+			isChildEnvPassthrough(name) ||
 			(CHILD_ENV_ALLOW_PREFIXES.some(prefix => name.startsWith(caseInsensitive ? prefix.toUpperCase() : prefix)) &&
 				!isCredentialEnvName(name));
 		if (allowed) result[key] = value;

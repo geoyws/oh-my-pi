@@ -2,6 +2,9 @@ import { afterEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { executePythonWithKernel } from "@oh-my-pi/pi-coding-agent/eval/py/executor";
+import { PythonKernel } from "@oh-my-pi/pi-coding-agent/eval/py/kernel";
 import {
 	enumeratePythonRuntimes,
 	filterEnv,
@@ -9,6 +12,8 @@ import {
 	resolvePythonRuntime,
 } from "@oh-my-pi/pi-coding-agent/eval/py/runtime";
 import * as piUtils from "@oh-my-pi/pi-utils";
+import { setChildEnvPassthrough } from "@oh-my-pi/pi-utils/child-env";
+import { __resetShellConfigCacheForTests } from "@oh-my-pi/pi-utils/procmgr";
 
 describe("Python gateway environment filtering", () => {
 	it("filters sensitive and unknown variables from shell env", () => {
@@ -49,6 +54,56 @@ describe("Python gateway environment filtering", () => {
 		expect(filtered.XDG_RUNTIME_DIR).toBe("/run/user/1000");
 		expect(filtered.LC_CTYPE).toBe("UTF-8");
 		expect(filtered.LC_MESSAGES).toBe("en_US.UTF-8");
+	});
+
+	describe("subprocess.envPassthrough", () => {
+		afterEach(() => {
+			setChildEnvPassthrough([]);
+			delete process.env.WF_EV;
+			delete process.env.WF_UNLISTED_PROBE;
+			__resetShellConfigCacheForTests();
+		});
+
+		it("keeps listed names and still drops unlisted ones", () => {
+			setChildEnvPassthrough(["WF_EV", "OPENAI_API_KEY"]);
+			const filtered = filterEnv({
+				PATH: "/bin",
+				WF_EV: "/tmp/run/events.jsonl",
+				WF_UNLISTED_PROBE: "nope",
+				OPENAI_API_KEY: "listed-secret",
+				ANTHROPIC_API_KEY: "unlisted-secret",
+			});
+
+			expect(filtered.WF_EV).toBe("/tmp/run/events.jsonl");
+			expect(filtered.OPENAI_API_KEY).toBe("listed-secret");
+			expect(filtered.WF_UNLISTED_PROBE).toBeUndefined();
+			expect(filtered.ANTHROPIC_API_KEY).toBeUndefined();
+		});
+
+		it.skipIf(!Bun.which("python3") && !Bun.which("python"))(
+			"reaches a Python eval cell; an unlisted name does not",
+			async () => {
+				await Settings.init();
+				setChildEnvPassthrough(["WF_EV"]);
+				process.env.WF_EV = "/tmp/run/events.jsonl";
+				process.env.WF_UNLISTED_PROBE = "nope";
+				__resetShellConfigCacheForTests();
+
+				using tempDir = piUtils.TempDir.createSync("@python-env-passthrough-");
+				const kernel = await PythonKernel.start({ cwd: tempDir.path() });
+				try {
+					const result = await executePythonWithKernel(
+						kernel,
+						'import os\nprint(os.environ.get("WF_EV"), os.environ.get("WF_UNLISTED_PROBE"))',
+					);
+					expect(result.exitCode).toBe(0);
+					expect(result.output.trim()).toBe("/tmp/run/events.jsonl None");
+				} finally {
+					await kernel.shutdown();
+				}
+			},
+			30_000,
+		);
 	});
 });
 
