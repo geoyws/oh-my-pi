@@ -1,13 +1,14 @@
 /**
  * Allowlisted environment for processes OMP starts on the agent's behalf
- * (bash tool shells, JS eval workers, the Python eval kernel, MCP stdio
- * servers, plugin package managers). Anything an agent runs there — a package
- * install script, a test, a prompt-injected command — can read and exfiltrate
- * its environment, and
- * output redaction does not stop network egress. So children receive only
- * names they need to work (paths, locale, terminal, toolchain roots) plus the
- * names the user lists in `subprocess.envPassthrough`; provider and infra
- * credentials stay in the OMP process (kb omp t-2b5e0f2c).
+ * (bash tool shells, JS eval workers, MCP stdio servers, plugin package
+ * managers). The Python eval kernel keeps its own allowlist in its runtime and
+ * shares only the `subprocess.envPassthrough` list from here. Anything an
+ * agent runs there — a package install script, a test, a prompt-injected
+ * command — can read and exfiltrate its environment, and output redaction
+ * does not stop network egress. So children receive only names they need to
+ * work (paths, locale, terminal, toolchain roots) plus the names the user
+ * lists in `subprocess.envPassthrough`; provider and infra credentials stay in
+ * the OMP process (kb omp t-2b5e0f2c).
  */
 
 /** Exact names every child keeps. Exact names bypass the credential-name guard. */
