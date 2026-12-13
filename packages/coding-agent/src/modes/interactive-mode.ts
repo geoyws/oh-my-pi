@@ -587,11 +587,12 @@ const HUD_NOTE_SUP_DIGITS: Record<string, string> = {
 	"9": "\u2079",
 };
 
+/** `count` is a note count, so every character is a decimal digit. */
 function formatHudNoteMarker(count: number): string {
 	if (count <= 0) return "";
 	const sub = String(count)
 		.split("")
-		.map(d => HUD_NOTE_SUP_DIGITS[d] ?? d)
+		.map(d => HUD_NOTE_SUP_DIGITS[d]!)
 		.join("");
 	return theme.fg("dim", chalk.italic(` \u207a${sub}`));
 }
@@ -631,8 +632,8 @@ function parseGoalSubcommand(args: string): {
 } {
 	const trimmed = args.trim();
 	if (!trimmed) return { sub: undefined, rest: "" };
-	const match = /^(\S+)(?:\s+([\s\S]*))?$/.exec(trimmed);
-	if (!match) return { sub: undefined, rest: trimmed };
+	// A non-empty trimmed string starts with a non-space run, so this always matches.
+	const match = /^(\S+)(?:\s+([\s\S]*))?$/.exec(trimmed)!;
 	const first = match[1].toLowerCase();
 	if (GOAL_SUBCOMMANDS.has(first as GoalSubcommand)) {
 		return { sub: first as GoalSubcommand, rest: match[2]?.trim() ?? "" };
@@ -1316,7 +1317,7 @@ export function renderSubagentHudLines(
 	const itemLines: string[] = [];
 	let cursor = 0;
 	for (const session of items) {
-		const count = itemLineCounts.get(session) ?? 1;
+		const count = itemLineCounts.get(session)!;
 		itemLines.push(
 			rows
 				.slice(cursor, cursor + count)
@@ -1464,9 +1465,10 @@ export class InteractiveMode implements InteractiveModeContext {
 	 * Session that owns the plan currently in {@link todoPhases}. Subagent
 	 * reconciliation persists to this session, not blindly to `viewSession`,
 	 * which flips to the destination before `reloadTodos` refreshes during
-	 * focus attach.
+	 * focus attach. Starts as the main session, which is also `viewSession`
+	 * until a focus attach.
 	 */
-	#todoPhasesOwner?: AgentSession;
+	#todoPhasesOwner: AgentSession;
 	#todoHudHidden = false;
 	hideThinkingBlock = false;
 	#sessionsWithDisplayableThinkingContent = new WeakSet<AgentSession>();
@@ -1780,6 +1782,10 @@ export class InteractiveMode implements InteractiveModeContext {
 	// Loop reset guards treat a pending entry as active, and a concurrent /vibe
 	// command awaits it instead of dispatching its prompt on the stale toolset.
 	#vibeModeEntry: Promise<void> | undefined;
+	// In-flight #exitVibeMode promise: a concurrent exit (a second /vibe toggle
+	// or an extension sessionModes exit) joins it instead of running teardown
+	// again, which would restore an already-cleared snapshot as an empty toolset.
+	#vibeModeExit: Promise<void> | undefined;
 	// FIFO tail + live count for concurrent /vibe skill dispatches. A skill
 	// prompt yields on its file read before the turn reserves, so each skill
 	// links behind its predecessor (arrival order) while the count — visible
@@ -2073,6 +2079,7 @@ export class InteractiveMode implements InteractiveModeContext {
 	) {
 		this.refreshScopedModelsAfterLogin = refreshScopedModelsAfterLogin;
 		this.session = session;
+		this.#todoPhasesOwner = session;
 		this.sessionManager = session.sessionManager;
 		this.settings = session.settings;
 		this.#initialComposerModel = session.model;
@@ -3112,7 +3119,6 @@ export class InteractiveMode implements InteractiveModeContext {
 		}
 		for (const command of fileSlashCommands) {
 			reservedNames.add(command.name);
-			for (const alias of command.aliases ?? []) reservedNames.add(alias);
 		}
 		const promptTemplateCommands: SlashCommand[] = this.session.promptTemplates
 			.filter(template => !reservedNames.has(template.name))
@@ -3302,7 +3308,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		if (this.#goalOpenWorkAllBlocked()) return;
 		if (this.#pendingSubmittedInput) return;
 		if (this.editor.getText().trim().length > 0) return;
-		if ((this.editor.pendingImages?.length ?? 0) > 0) return;
+		if (this.editor.pendingImages.length > 0) return;
 		if (!this.session.goalRuntime.buildContinuationPrompt()) return;
 		this.#goalContinuationTimer = setTimeout(() => {
 			this.#goalContinuationTimer = undefined;
@@ -3319,7 +3325,7 @@ export class InteractiveMode implements InteractiveModeContext {
 				if (this.#isAutoSubmitBlocked()) return;
 				if (this.#pendingSubmittedInput) return;
 				if (this.editor.getText().trim().length > 0) return;
-				if ((this.editor.pendingImages?.length ?? 0) > 0) return;
+				if (this.editor.pendingImages.length > 0) return;
 				const latestState = this.session.getGoalModeState();
 				if (!latestState?.enabled || latestState.goal.status !== "active") return;
 				// An interrupt during the 800ms window holds continuation without pausing the goal,
@@ -3427,7 +3433,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			!this.ui.hasOverlay() &&
 			this.ui.getFocused() === this.editor &&
 			this.editor.getText().trim().length === 0 &&
-			(this.editor.pendingImages?.length ?? 0) === 0
+			this.editor.pendingImages.length === 0
 		);
 	}
 
@@ -3498,7 +3504,8 @@ export class InteractiveMode implements InteractiveModeContext {
 		// The gate sits before the budget consume so a halt never burns an
 		// iteration that did not run, and after the blocked-check/defer above so
 		// a streaming turn cannot re-run the command on every retry tick.
-		if (this.loopCondition && !(await this.#passesLoopCondition(prompt))) return;
+		const condition = this.loopCondition;
+		if (condition && !(await this.#passesLoopCondition(condition, prompt))) return;
 
 		// The gate awaited a child process: a turn may have started meanwhile
 		// (async job, idle flush), so re-check before spending budget or
@@ -3541,10 +3548,7 @@ export class InteractiveMode implements InteractiveModeContext {
 	 * to stop (already reported through {@link disableLoopMode}) or the loop was
 	 * paused/disabled while the command was still running.
 	 */
-	async #passesLoopCondition(prompt: string): Promise<boolean> {
-		const condition = this.loopCondition;
-		if (!condition) return true;
-
+	async #passesLoopCondition(condition: LoopConditionConfig, prompt: string): Promise<boolean> {
 		const controller = new AbortController();
 		// A prior evaluation can still be in flight when the next iteration
 		// starts (the user submitted mid-command); drop it instead of leaking a
@@ -4986,7 +4990,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		// destination there would clobber its canonical plan. Leaving the owner
 		// bound (rather than routing through `setTodos`, which rebinds it to
 		// `viewSession`) keeps a follow-up reconcile in the same window correct.
-		const owner = this.#todoPhasesOwner ?? this.session;
+		const owner = this.#todoPhasesOwner;
 		owner.sessionManager.appendCustomEntry(USER_TODO_EDIT_CUSTOM_TYPE, {
 			phases: next,
 		});
@@ -5086,12 +5090,12 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#modelCycleClearTimer.unref?.();
 	}
 
-	#getActivePhase(phases: TodoPhase[]): TodoPhase | undefined {
-		const nonEmpty = phases.filter(phase => phase.tasks.length > 0);
-		const active = nonEmpty.find(phase =>
+	/** Index of the first stage with open work, else the last stage; `phases` holds only non-empty stages. */
+	#getActivePhaseIndex(phases: readonly TodoPhase[]): number {
+		const active = phases.findIndex(phase =>
 			phase.tasks.some(task => task.status === "pending" || task.status === "in_progress"),
 		);
-		return active ?? nonEmpty[nonEmpty.length - 1];
+		return active >= 0 ? active : phases.length - 1;
 	}
 
 	#scheduleObserverUiSync(kind: SessionObserverChangeKind): void {
@@ -5116,7 +5120,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			if (this.#observerUiSyncNeedsTodoReconcile) {
 				this.#observerUiSyncNeedsTodoReconcile = false;
 				this.#reconcileTodosWithSubagents();
-				this.#syncTodoHudState(this.#todoPhasesOwner ?? this.session);
+				this.#syncTodoHudState(this.#todoPhasesOwner);
 			}
 			// Progress-only ticks (10 Hz while subagents run) cannot change the
 			// todo phases or their persisted visibility — re-syncing would also
@@ -5149,7 +5153,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		if (phases.length === 0) return;
 		const expanded = this.todoExpanded;
 		const multiPhase = phases.length > 1;
-		const activeIdx = phases.indexOf(this.#getActivePhase(phases) ?? phases[0]);
+		const activeIdx = this.#getActivePhaseIndex(phases);
 		// Fixed budgets keep the HUD bounded regardless of plan size / progress.
 		const subsequentStageCap = 4; // stages shown after the active one (a trailing summary row covers the rest)
 		const activeTaskCap = 5; // open tasks previewed for the active stage
@@ -5218,7 +5222,6 @@ export class InteractiveMode implements InteractiveModeContext {
 		const contentLines: string[] = [];
 		const pushBlock = (block: string | string[]): void => {
 			const rows = Array.isArray(block) ? block : [block];
-			if (rows.length === 0) return;
 			spineGlyphs.push(`${theme.tree.branch} `);
 			contentLines.push(replaceTabs(rows[0]!));
 			for (let i = 1; i < rows.length; i++) {
@@ -7265,31 +7268,44 @@ export class InteractiveMode implements InteractiveModeContext {
 	}
 
 	async #exitVibeMode(): Promise<void> {
+		const inFlight = this.#vibeModeExit;
+		if (inFlight) {
+			await inFlight;
+			return;
+		}
 		if (!this.vibeModeEnabled) {
 			return;
 		}
-		// Tear down with the queued-message drain suppressed: aborting the active
-		// turn would otherwise let a queued user steer/follow-up restart on the
-		// still-live Vibe tools before this teardown removes them (issue #8326).
-		let killed = 0;
-		await this.session.runModeExitTeardown(async () => {
-			if (this.session.isStreaming) {
-				await this.session.abort();
-			}
-			killed = await VibeSessionRegistry.global().killAll(this.#vibeParentSession(), this.#vibeModeOwnerScope);
-			await this.session.deactivateVibeTools(this.#vibeModePreviousTools ?? []);
-			this.session.setVibeModeState(undefined);
-		});
-		this.vibeModeEnabled = false;
-		this.#vibeModePreviousTools = undefined;
-		this.#vibeModeOwnerScope = undefined;
-		this.lastAssistantUsage = undefined;
-		this.#updateVibeModeStatus();
-		this.showStatus(
-			killed > 0
-				? `Vibe mode disabled. Killed ${killed} worker session${killed === 1 ? "" : "s"}.`
-				: "Vibe mode disabled.",
-		);
+		const exit = (async () => {
+			// Tear down with the queued-message drain suppressed: aborting the active
+			// turn would otherwise let a queued user steer/follow-up restart on the
+			// still-live Vibe tools before this teardown removes them (issue #8326).
+			let killed = 0;
+			await this.session.runModeExitTeardown(async () => {
+				if (this.session.isStreaming) {
+					await this.session.abort();
+				}
+				killed = await VibeSessionRegistry.global().killAll(this.#vibeParentSession(), this.#vibeModeOwnerScope);
+				await this.session.deactivateVibeTools(this.#vibeModePreviousTools ?? []);
+				this.session.setVibeModeState(undefined);
+			});
+			this.vibeModeEnabled = false;
+			this.#vibeModePreviousTools = undefined;
+			this.#vibeModeOwnerScope = undefined;
+			this.lastAssistantUsage = undefined;
+			this.#updateVibeModeStatus();
+			this.showStatus(
+				killed > 0
+					? `Vibe mode disabled. Killed ${killed} worker session${killed === 1 ? "" : "s"}.`
+					: "Vibe mode disabled.",
+			);
+		})();
+		this.#vibeModeExit = exit;
+		try {
+			await exit;
+		} finally {
+			if (this.#vibeModeExit === exit) this.#vibeModeExit = undefined;
+		}
 	}
 
 	async #handleGoalBudgetCommand(rawBudget: string): Promise<void> {
@@ -9703,7 +9719,7 @@ export class InteractiveMode implements InteractiveModeContext {
 	setTodoExpanded(expanded: boolean): void {
 		this.todoExpanded = expanded;
 		if (expanded) {
-			const owner = this.#todoPhasesOwner ?? this.viewSession;
+			const owner = this.#todoPhasesOwner;
 			this.#cancelTodoAutoClearTimer();
 			this.#todoHudHidden = false;
 			const appendReveal = (data: TodoHudStateEntryData): void => {

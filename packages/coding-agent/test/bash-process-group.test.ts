@@ -8,6 +8,7 @@ import {
 	releaseShellSessions,
 	setInFlightLeakBoundForTest,
 } from "@oh-my-pi/pi-coding-agent/exec/bash-executor";
+import { Shell } from "@oh-my-pi/pi-natives";
 import { removeSyncWithRetries } from "@oh-my-pi/pi-utils";
 
 /**
@@ -319,6 +320,46 @@ describe("bash process-group kill", () => {
 		expect(result.cancelled).toBe(false);
 		expect(await pollUntilLive(marker, 10_000)).not.toEqual([]);
 		await releaseShellSessions(sessionId);
+		expect(await pollWhileLive(marker, 10_000)).toEqual([]);
+	}, 60_000);
+
+	it("normal completion kills a nohup operand too (it keeps the job's process group)", async () => {
+		if (process.platform === "win32") return;
+		const marker = uniqueMarker("NOHUP");
+		strayMarkers.push(marker);
+		// The builtin `nohup` double-forks its operand into a new session, but the
+		// operand stays in the job's process group, so the end-of-call background
+		// reap still reaches it. The operand publishes readiness only after its
+		// TERM trap is in place, so the reap must escalate to KILL; the call
+		// waits for that readiness (relative path: cwd is tempDir).
+		const result = await executeBash(
+			`nohup sh -c 'trap "" TERM; touch nohup-ready; while :; do sleep 0.2; done' ${marker} >/dev/null 2>&1 & ` +
+				"while [ ! -f nohup-ready ]; do sleep 0.05; done",
+			{ cwd: tempDir, timeout: 5000, sessionKey: `pgkill-nohup-${marker}` },
+		);
+		expect(result.cancelled).toBe(false);
+		expect(fs.existsSync(path.join(tempDir, "nohup-ready"))).toBe(true);
+		expect(await pollWhileLive(marker, 10_000)).toEqual([]);
+	}, 60_000);
+
+	it("Shell.shutdown kills a nohup operand left by an earlier run", async () => {
+		if (process.platform === "win32") return;
+		const marker = uniqueMarker("NOHUPSHUT");
+		strayMarkers.push(marker);
+		const shell = new Shell();
+		// Same post-trap readiness handshake: the run returns once the operand
+		// ignores TERM, so only a KILL from the reap below can remove it.
+		await shell.run(
+			{
+				command:
+					`nohup sh -c 'trap "" TERM; touch nohup-ready; while :; do sleep 0.2; done' ${marker} >/dev/null 2>&1 & ` +
+					"while [ ! -f nohup-ready ]; do sleep 0.05; done",
+				cwd: tempDir,
+			},
+			() => {},
+		);
+		expect(livePids(marker)).not.toEqual([]);
+		await shell.shutdown();
 		expect(await pollWhileLive(marker, 10_000)).toEqual([]);
 	}, 60_000);
 });

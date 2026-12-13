@@ -181,7 +181,10 @@ describe("InteractiveMode plan review surfaces (lines 6373-7029)", () => {
 
 			await openEditor();
 
-			expect(open).toHaveBeenCalledWith("fake-editor", "# Edit me\n", { extension: ".md", trimTrailingNewline: false });
+			expect(open).toHaveBeenCalledWith("fake-editor", "# Edit me\n", {
+				extension: ".md",
+				trimTrailingNewline: false,
+			});
 			expect(await Bun.file(planPath(url)).text()).toBe("# Edited\n");
 			expect(statuses).toEqual(["Plan updated in external editor."]);
 		});
@@ -277,6 +280,34 @@ describe("InteractiveMode plan review surfaces (lines 6373-7029)", () => {
 			if (!overlay) throw new Error("the overlay was not shown");
 			return overlay;
 		}
+
+		it("keeps cancellation final when a late pick arrives during overlay dismissal", async () => {
+			const closed = vi.fn();
+			spyOn(mode.ui, "showOverlay").mockImplementationOnce(component => {
+				const review = component as PlanReviewOverlay;
+				return { hide: () => review.selectOption("Approve") } as never;
+			});
+			const dismissed = mode.showPlanReview("First", "Review", ["Approve"], { onClose: closed });
+			open();
+
+			expect(await dismissed).toBeUndefined();
+			expect(closed.mock.calls).toEqual([[undefined]]);
+		});
+
+		it("keeps the replacement cancellable when a review opened by onClose settles", async () => {
+			let nested: PlanReviewOverlay | undefined;
+			const first = mode.showPlanReview("First", "Review", ["Approve"], {
+				onClose: () => {
+					nested = open();
+				},
+			});
+			const replacement = mode.showPlanReview("Replacement", "Review", ["Approve"]);
+			expect(await first).toBeUndefined();
+			expect(nested?.selectOption("Refine plan")).toBe(true);
+			open();
+
+			expect(await Promise.race([replacement, Promise.resolve("still pending")])).toBeUndefined();
+		});
 
 		it.each([
 			["an Error", new Error("no display"), "no display"],

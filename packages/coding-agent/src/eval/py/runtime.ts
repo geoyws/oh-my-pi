@@ -8,6 +8,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { $env, $whichAll, getPythonEnvDir } from "@oh-my-pi/pi-utils";
+import { isChildEnvPassthrough } from "@oh-my-pi/pi-utils/child-env";
 
 const DEFAULT_ENV_ALLOWLIST = new Set([
 	"PATH",
@@ -127,13 +128,18 @@ export interface PythonRuntime {
 
 /**
  * Filter environment variables to a safe allowlist for Python subprocesses.
- * Removes sensitive API keys and limits to known-safe variables.
+ * Removes sensitive API keys and limits to known-safe variables. Names the user
+ * lists in `subprocess.envPassthrough` pass, as they do for every other child.
  */
 export function filterEnv(env: Record<string, string | undefined>): Record<string, string | undefined> {
 	const filtered: Record<string, string | undefined> = {};
 	for (const [key, value] of Object.entries(env)) {
 		if (value === undefined) continue;
 		const normalizedKey = normalizeEnvKey(key);
+		if (isChildEnvPassthrough(normalizedKey)) {
+			filtered[key] = value;
+			continue;
+		}
 		if (NORMALIZED_DENYLIST.has(normalizedKey)) continue;
 		if (NORMALIZED_ALLOWLIST.has(normalizedKey)) {
 			const destKey = normalizedKey === "PATH" ? "PATH" : key;

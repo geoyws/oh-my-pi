@@ -75,10 +75,12 @@ describe("InteractiveMode goal mode (lines 5560-7400)", () => {
 	 * Build a session in a fresh temp dir; `prepare` runs before `init()`, so a
 	 * test can journal mode entries that the init-time reconcile restores.
 	 */
-	async function boot(options: {
-		goalEnabled?: boolean;
-		prepare?: (sessionManager: SessionManager) => void;
-	} = {}): Promise<void> {
+	async function boot(
+		options: {
+			goalEnabled?: boolean;
+			prepare?: (sessionManager: SessionManager) => void;
+		} = {},
+	): Promise<void> {
 		const modelRegistry = new ModelRegistry(authStorage);
 		const model = modelRegistry.find("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected claude-sonnet-4-5 to exist in registry");
@@ -236,7 +238,9 @@ describe("InteractiveMode goal mode (lines 5560-7400)", () => {
 			expect(modeChanges().at(-1)).toBe("none");
 			const completed = session.sessionManager
 				.getEntries()
-				.find(entry => entry.type === "custom" && (entry as { customType: string }).customType === "goal-completed");
+				.find(
+					entry => entry.type === "custom" && (entry as { customType: string }).customType === "goal-completed",
+				);
 			expect((completed as { data?: { objective?: string } } | undefined)?.data?.objective).toBe("finish the docs");
 			expect(statuses).toEqual([]);
 		});
@@ -279,14 +283,17 @@ describe("InteractiveMode goal mode (lines 5560-7400)", () => {
 			expect(modeChanges()).toEqual(["goal", "none"]);
 		});
 
-		it.each(["goal", "goal_paused"])("journals a saved %s off when goal mode is disabled in settings", async saved => {
-			await boot({ goalEnabled: false, prepare: sm => void sm.appendModeChange(saved, { goal: goal() }) });
+		it.each(["goal", "goal_paused"])(
+			"journals a saved %s off when goal mode is disabled in settings",
+			async saved => {
+				await boot({ goalEnabled: false, prepare: sm => void sm.appendModeChange(saved, { goal: goal() }) });
 
-			expect(mode.goalModeEnabled).toBe(false);
-			expect(mode.goalModePaused).toBe(false);
-			expect(session.getGoalModeState()).toBeUndefined();
-			expect(modeChanges()).toEqual([saved, "none"]);
-		});
+				expect(mode.goalModeEnabled).toBe(false);
+				expect(mode.goalModePaused).toBe(false);
+				expect(session.getGoalModeState()).toBeUndefined();
+				expect(modeChanges()).toEqual([saved, "none"]);
+			},
+		);
 	});
 
 	describe("a prompt gated while another mode starts", () => {
@@ -342,7 +349,9 @@ describe("InteractiveMode goal mode (lines 5560-7400)", () => {
 			const undo = spyOn(session.goalRuntime, rollback);
 			spyOn(session, "setActiveToolsByName").mockRejectedValue(new Error("tool registry locked"));
 
-			await expect(mode.handleGoalModeCommand(resume ? "resume" : "ship it")).rejects.toThrow("tool registry locked");
+			await expect(mode.handleGoalModeCommand(resume ? "resume" : "ship it")).rejects.toThrow(
+				"tool registry locked",
+			);
 
 			expect(undo).toHaveBeenCalledTimes(1);
 			expect(mode.goalModeEnabled).toBe(false);
@@ -444,7 +453,9 @@ describe("InteractiveMode goal mode (lines 5560-7400)", () => {
 
 			expect(await mode.handleGoalModeCommand("new objective")).toBe(false);
 
-			expect(statuses).toEqual(["Goal mode is already active. Use /goal to manage it, or /goal drop to start over."]);
+			expect(statuses).toEqual([
+				"Goal mode is already active. Use /goal to manage it, or /goal drop to start over.",
+			]);
 			expect(session.getGoalModeState()?.goal.objective).toBe("old");
 		});
 
@@ -522,7 +533,9 @@ describe("InteractiveMode goal mode (lines 5560-7400)", () => {
 
 			expect(await mode.handleGuidedGoalCommand("another")).toBe(false);
 
-			expect(statuses).toEqual(["Goal mode is already active. Use /goal to manage it, or /goal drop to start over."]);
+			expect(statuses).toEqual([
+				"Goal mode is already active. Use /goal to manage it, or /goal drop to start over.",
+			]);
 			expect(prompt).not.toHaveBeenCalled();
 		});
 	});

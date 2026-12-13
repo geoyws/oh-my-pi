@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed `openai-codex/gpt-6.3-astra` not appearing in Codex discovery: the backend omits it at client version 0.172.0 and lists it at 0.177.3, so Codex requests now report 0.177.3, the current Codex CLI release.
+- Fixed `openai-codex/gpt-6.2-astra` not appearing in Codex discovery: the backend omits it at client version 0.159.0 and lists it at 0.172.0, so the Codex client pin is now at least 0.172.0.
+
 ### Changed
 
 - MiniMax `MiniMax-M3.1-Flash` and `MiniMax-M3.1-Flash-Preview` (on `minimax`, `minimax-cn`, `minimax-code`, `minimax-code-cn`) now always send effort `medium`: every tier and the default selection map to wire `medium` as Anthropic `output_config.effort` (the bundled route), and as `reasoning_effort` if the model is configured on an OpenAI-compatible route, so requests never carry `max` or omit the effort. Thinking stays mandatory and the default level is `medium`.

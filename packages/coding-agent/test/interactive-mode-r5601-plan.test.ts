@@ -192,18 +192,21 @@ describe("InteractiveMode plan mode (lines 5615-7082)", () => {
 		it.each([
 			["an Error", new Error("provider refused"), "provider refused"],
 			["a non-Error", "socket closed", "socket closed"],
-		])("warns when the plan switch queued during a turn fails with %s at the settle", async (_label, failure, detail) => {
-			await boot();
-			streaming = true;
-			await enterPlan();
-			expect(session.setModelTemporary).not.toHaveBeenCalled();
-			streaming = false;
-			setModel.mockRejectedValue(failure);
+		])(
+			"warns when the plan switch queued during a turn fails with %s at the settle",
+			async (_label, failure, detail) => {
+				await boot();
+				streaming = true;
+				await enterPlan();
+				expect(session.setModelTemporary).not.toHaveBeenCalled();
+				streaming = false;
+				setModel.mockRejectedValue(failure);
 
-			await mode.flushPendingModelSwitch();
+				await mode.flushPendingModelSwitch();
 
-			expect(warnings).toEqual([`Failed to switch model after streaming: ${detail}`]);
-		});
+				expect(warnings).toEqual([`Failed to switch model after streaming: ${detail}`]);
+			},
+		);
 
 		it("drops the queued plan switch when the plan role is reassigned to nothing resolvable", async () => {
 			await boot();

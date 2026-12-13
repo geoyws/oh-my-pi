@@ -171,22 +171,25 @@ describe("InteractiveMode /vibe (lines 7091-7301)", () => {
 		it.each([
 			["plan mode", "planModePaused", "Plan mode is paused"],
 			["a goal", "goalModeEnabled", "Exit goal mode first."],
-		] as const)("does not enter vibe when %s started while the first prompt was gated", async (_label, flag, warning) => {
-			const gate = Promise.withResolvers<void>();
-			spyOn(session, "gateUserMessage").mockImplementation(() => gate.promise as never);
-			const activate = spyOn(session, "activateVibeTools");
+		] as const)(
+			"does not enter vibe when %s started while the first prompt was gated",
+			async (_label, flag, warning) => {
+				const gate = Promise.withResolvers<void>();
+				spyOn(session, "gateUserMessage").mockImplementation(() => gate.promise as never);
+				const activate = spyOn(session, "activateVibeTools");
 
-			const pending = mode.handleVibeModeCommand("go");
-			await Bun.sleep(0);
-			mode[flag] = true;
-			gate.resolve();
-			await pending;
+				const pending = mode.handleVibeModeCommand("go");
+				await Bun.sleep(0);
+				mode[flag] = true;
+				gate.resolve();
+				await pending;
 
-			expect(mode.vibeModeEnabled).toBe(false);
-			expect(activate).not.toHaveBeenCalled();
-			expect(warnings).toHaveLength(1);
-			expect(warnings[0]).toContain(warning);
-		});
+				expect(mode.vibeModeEnabled).toBe(false);
+				expect(activate).not.toHaveBeenCalled();
+				expect(warnings).toHaveLength(1);
+				expect(warnings[0]).toContain(warning);
+			},
+		);
 	});
 
 	it("a failed skill prompt does not block the skill queued behind it", async () => {
