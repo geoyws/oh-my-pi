@@ -28,7 +28,7 @@
 
 ### Fixed
 
-- Switching sessions during `/vibe` exit no longer lets the old exit clear the new session's tools or report that Vibe was disabled there.
+- Switching sessions during `/vibe` exit no longer lets the old exit abort the new session's turn, overwrite its tools or report that Vibe was disabled there.
 - `/vibe <prompt>` no longer sends the prompt outside Vibe if a plan or goal blocks entry while the prompt is being checked.
 - Python eval cells now see the names listed in `subprocess.envPassthrough`, as bash tool shells already did. The Python kernel's own environment filter dropped them, so a workflow variable such as `WF_EV` reached a step that used bash but not one that used Python eval.
 - An automatic model switch (a fallback-chain rung, the Fireworks Fast-to-Standard degrade, an advisor fallback, the restore to the primary, context promotion, or a prewalk switch) no longer counts as recent model use. Before, one fallback onto another provider's same-id model, even a failed one, made every later bare `--model`, `/model` or `/switch` id resolve to that provider, because recent use outranks `modelProviderOrder`; a Codex usage-limit fallback onto a paid `openai` rung kept sending bare `gpt-6-astra` to the API key after the ChatGPT plan recovered (omp t-a1362bea). Models you pick yourself still count.

@@ -96,6 +96,15 @@ describe("InteractiveMode plan mode (lines 5615-7082)", () => {
 						],
 					])
 				: undefined,
+			createVibeTools: () => [
+				{
+					name: "vibe_spawn",
+					label: "Spawn",
+					description: "Spawn a worker",
+					parameters: { type: "object", properties: {} },
+					execute: async () => ({ content: [], details: {} }),
+				},
+			],
 			sessionManager,
 			settings: local,
 			modelRegistry,
@@ -354,6 +363,55 @@ describe("InteractiveMode plan mode (lines 5615-7082)", () => {
 			await mode.handleVibeModeCommand();
 			expect(mode.vibeModeEnabled).toBe(true);
 		}
+
+		it("ignores a retained Vibe exit after switching to a streaming non-Vibe session", async () => {
+			await bootVibe();
+			const exit = mode["planVibeExit"]();
+			if (!exit) throw new Error("Expected an enabled Vibe exit");
+			await session.setActiveToolsByName(["lookup"]);
+			await switchTo("none");
+			expect(mode.vibeModeEnabled).toBe(false);
+			streaming = true;
+			statuses.length = 0;
+			const abort = spyOn(session, "abort").mockResolvedValue(undefined);
+			const kill = spyOn(VibeSessionRegistry.global(), "killAll").mockResolvedValue(0);
+			const restore = spyOn(session, "deactivateVibeTools");
+
+			await exit();
+
+			expect(abort).not.toHaveBeenCalled();
+			expect(kill).not.toHaveBeenCalled();
+			expect(restore).not.toHaveBeenCalled();
+			expect(session.getEnabledToolNames()).toEqual(["lookup"]);
+			expect(statuses).toEqual([]);
+		});
+
+		it("keeps target tools when killAll finishes during the preserving registry mutation", async () => {
+			await boot({ targetTool: true });
+			await session.setActiveToolsByName([]);
+			await mode.handleVibeModeCommand();
+			expect(mode.vibeModeEnabled).toBe(true);
+			const killed = Promise.withResolvers<number>();
+			const killing = Promise.withResolvers<void>();
+			spyOn(VibeSessionRegistry.global(), "killAll").mockImplementation(() => {
+				killing.resolve();
+				return killed.promise;
+			});
+			const exit = mode.handleVibeModeCommand();
+			await killing.promise;
+			await session.setActiveToolsByName(["lookup"]);
+			expect(session.getEnabledToolNames()).toEqual(["lookup"]);
+			statuses.length = 0;
+
+			// Start the real preserving mutation, then resume exit before reconciliation settles.
+			const reconcile = switchTo("none");
+			killed.resolve(0);
+			await Promise.all([exit, reconcile]);
+
+			expect(session.getEnabledToolNames()).toEqual(["lookup"]);
+			expect(mode.vibeModeEnabled).toBe(false);
+			expect(statuses).toEqual([]);
+		});
 
 		for (const [phase, reenter] of [
 			["abort", false],

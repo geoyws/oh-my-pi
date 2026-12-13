@@ -3788,6 +3788,10 @@ export class InteractiveMode implements InteractiveModeContext {
 		return { ok: true, changed: JSON.stringify(state) !== before, state };
 	}
 
+	private planVibeExit(): (() => Promise<void>) | undefined {
+		return this.vibeModeEnabled ? () => this.#exitVibeMode() : undefined;
+	}
+
 	/**
 	 * Resolve a request against the slash commands' gates: `undefined` when the requested state
 	 * already holds, a refusal, or the transition to run. Runs the same enter/exit helpers as the
@@ -3821,7 +3825,7 @@ export class InteractiveMode implements InteractiveModeContext {
 				if (this.vibeModeEnabled) return conflict("vibe");
 				return () => this.#enterPlanMode();
 			case "vibe":
-				if (request.action === "exit") return this.vibeModeEnabled ? () => this.#exitVibeMode() : undefined;
+				if (request.action === "exit") return this.planVibeExit();
 				if (request.action !== "enter") break;
 				if (this.vibeModeEnabled) return undefined;
 				if (planBlocks) return conflict("plan");
@@ -5873,11 +5877,12 @@ export class InteractiveMode implements InteractiveModeContext {
 			// #vibeModePreviousTools snapshot belongs to the SOURCE session, so
 			// applying it here would clobber the target's tools — strip only the
 			// transient vibe tools and keep the target's active set intact.
+			// Invalidate an exit waiting on killAll before it can enqueue a stale restore.
+			this.#vibeModePreviousTools = undefined;
+			this.#vibeModeOwnerScope = undefined;
 			await this.session.removeVibeToolsPreservingActive();
 			this.session.setVibeModeState(undefined);
 			this.vibeModeEnabled = false;
-			this.#vibeModePreviousTools = undefined;
-			this.#vibeModeOwnerScope = undefined;
 			if (ownerScope && !options?.vibeScopeAlreadySuspended) {
 				await VibeSessionRegistry.global().suspendScope(ownerScope, this.session.asyncJobManager);
 			}
@@ -7276,6 +7281,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			await inFlight;
 			return;
 		}
+		if (!this.vibeModeEnabled) return;
 		const ownerScope = this.#vibeModeOwnerScope;
 		const exit = this.session.runModeExitTeardown(async () => {
 			// Tear down with the queued-message drain suppressed: aborting the active
