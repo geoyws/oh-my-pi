@@ -281,6 +281,27 @@ describe("InteractiveMode plan review surfaces (lines 6373-7029)", () => {
 			return overlay;
 		}
 
+		it("discards rejected extension feedback before a local refinement", async () => {
+			const planFilePath = "local://ship.md";
+			await writePlan(planFilePath, "# Ship");
+			const prompt = spyOn(session, "prompt").mockResolvedValue(true);
+			const opened = Promise.withResolvers<void>();
+			const approval = mode.handlePlanApproval(
+				{ planFilePath, title: "Ship", planExists: true },
+				{ onOpened: () => opened.resolve() },
+			);
+			await opened.promise;
+			const request = mode.getPendingPlanReview();
+			if (!overlay || !request) throw new Error("review not open");
+			spyOn(overlay, "selectOption").mockReturnValueOnce(false);
+			expect(mode.resolvePlanReview(request.reviewId, "refine", { feedback: "remote edit" })).toBe(false);
+			expect(overlay.selectOption("Refine plan")).toBe(true);
+			await approval;
+
+			expect(prompt).not.toHaveBeenCalled();
+			expect(statuses).toContain("Refine plan: enter a follow-up prompt.");
+		});
+
 		it("keeps cancellation final when a late pick arrives during overlay dismissal", async () => {
 			const closed = vi.fn();
 			spyOn(mode.ui, "showOverlay").mockImplementationOnce(component => {

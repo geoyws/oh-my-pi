@@ -119,6 +119,22 @@ describe("InteractiveMode /vibe (lines 7091-7301)", () => {
 		expect(activate).not.toHaveBeenCalled();
 	});
 
+	it("joins concurrent exits and restores the original tools only once", async () => {
+		await session.setActiveToolsByName(["read"]);
+		await mode.handleVibeModeCommand();
+		const teardown = Promise.withResolvers<number>();
+		const kill = spyOn(VibeSessionRegistry.global(), "killAll").mockReturnValue(teardown.promise);
+		const restore = spyOn(session, "deactivateVibeTools");
+		const first = mode.handleVibeModeCommand();
+		const second = mode.handleVibeModeCommand();
+		teardown.resolve(0);
+		await Promise.all([first, second]);
+
+		expect(kill).toHaveBeenCalledTimes(1);
+		expect(restore.mock.calls).toEqual([[["read"]]]);
+		expect(mode.vibeModeEnabled).toBe(false);
+	});
+
 	describe("prompt dispatch", () => {
 		let prompt: ReturnType<typeof spyOn<AgentSession, "prompt">>;
 
@@ -182,12 +198,14 @@ describe("InteractiveMode /vibe (lines 7091-7301)", () => {
 				await Bun.sleep(0);
 				mode[flag] = true;
 				gate.resolve();
-				await pending;
+				const dispatched = await pending;
 
 				expect(mode.vibeModeEnabled).toBe(false);
 				expect(activate).not.toHaveBeenCalled();
 				expect(warnings).toHaveLength(1);
 				expect(warnings[0]).toContain(warning);
+				expect(prompt).not.toHaveBeenCalled();
+				expect(dispatched).toBe(false);
 			},
 		);
 	});

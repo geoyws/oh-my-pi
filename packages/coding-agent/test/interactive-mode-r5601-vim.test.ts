@@ -131,10 +131,14 @@ describe("InteractiveMode vim wiring (lines 6563-6621)", () => {
 		const debug = spyOn(logger, "debug");
 		const warn = spyOn(mode, "showWarning");
 
-		mode.editor.onYank?.("yanked line");
+		await setVim(true);
+		mode.editor.setText("abc");
+		for (const key of ["\x1b", "0", "v", "l", "y"]) mode.editor.handleInput(key);
 		await Bun.sleep(0);
 
 		expect(debug).toHaveBeenCalledWith("Vim yank clipboard copy failed", { error: detail });
 		expect(warn).not.toHaveBeenCalled();
+		mode.editor.handleInput("p");
+		expect(mode.editor.getText()).toBe("aabbc");
 	});
 });

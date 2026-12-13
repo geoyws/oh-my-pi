@@ -6528,7 +6528,9 @@ export class InteractiveMode implements InteractiveModeContext {
 			if (!approves || !pending.selectTier?.(input.role)) return false;
 		}
 		pending.remote = { choice, feedback: feedback ?? "" };
-		return pick(option.label);
+		if (pick(option.label)) return true;
+		pending.remote = undefined;
+		return false;
 	}
 
 	#getPlanApprovalContextUsage(): ContextUsage | undefined {
@@ -7101,7 +7103,8 @@ export class InteractiveMode implements InteractiveModeContext {
 		// Same contract as `/plan`: a refused first prompt leaves vibe mode off.
 		if (initialPrompt) await this.session.gateUserMessage(initialPrompt, input?.images, "interactive");
 		await this.#enterVibeMode();
-		if (!initialPrompt) return false;
+		// A plan or goal may have claimed the session while the message gate was open.
+		if (!initialPrompt || !this.vibeModeEnabled) return false;
 		if (isKnownSkillCommand(this, initialPrompt)) {
 			// Append synchronously: the skill file read below yields before the
 			// turn reserves, so a concurrent plain prompt must see this claim
