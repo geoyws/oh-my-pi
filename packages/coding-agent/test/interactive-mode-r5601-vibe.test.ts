@@ -133,6 +133,13 @@ describe("InteractiveMode /vibe (lines 7091-7301)", () => {
 		expect(kill).toHaveBeenCalledTimes(1);
 		expect(restore.mock.calls).toEqual([[["read"]]]);
 		expect(mode.vibeModeEnabled).toBe(false);
+
+		// The settled exit must not absorb a later session's exit.
+		await mode.handleVibeModeCommand();
+		expect(mode.vibeModeEnabled).toBe(true);
+		await mode.handleVibeModeCommand();
+		expect(mode.vibeModeEnabled).toBe(false);
+		expect(restore).toHaveBeenCalledTimes(2);
 	});
 
 	describe("prompt dispatch", () => {

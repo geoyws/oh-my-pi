@@ -40,7 +40,12 @@ describe("InteractiveMode plan mode (lines 5615-7082)", () => {
 	let tempDir: TempDir;
 	let authStorage: AuthStorage;
 	let session: AgentSession;
-	let mode: InteractiveMode;
+	class SwitchableMode extends InteractiveMode {
+		captureVibeExit() {
+			return this.planVibeExit();
+		}
+	}
+	let mode: SwitchableMode;
 	let streaming: boolean;
 	let sonnet: Model;
 	let opus: Model;
@@ -96,7 +101,7 @@ describe("InteractiveMode plan mode (lines 5615-7082)", () => {
 			reconcileSwitch = reconciler ?? undefined;
 			setReconciler(reconciler);
 		});
-		mode = new InteractiveMode(
+		mode = new SwitchableMode(
 			session,
 			"test",
 			undefined,
@@ -330,6 +335,53 @@ describe("InteractiveMode plan mode (lines 5615-7082)", () => {
 			if (!reconcileSwitch) throw new Error("init registered no session-switch reconciler");
 			return reconcileSwitch();
 		}
+
+		async function bootVibe(): Promise<void> {
+			await boot();
+			spyOn(session, "activateVibeTools").mockResolvedValue(undefined);
+			spyOn(session, "getEnabledToolNames").mockReturnValueOnce(["read"]);
+			await mode.handleVibeModeCommand();
+			expect(mode.vibeModeEnabled).toBe(true);
+		}
+
+		it("ignores a retained Vibe exit after switching to a non-Vibe session", async () => {
+			await bootVibe();
+			const exit = mode.captureVibeExit();
+			if (!exit) throw new Error("Expected an enabled Vibe exit");
+			await switchTo("none");
+			expect(mode.vibeModeEnabled).toBe(false);
+			const teardown = spyOn(session, "runModeExitTeardown");
+			statuses.length = 0;
+
+			await exit();
+
+			expect(teardown).not.toHaveBeenCalled();
+			expect(statuses).toEqual([]);
+		});
+
+		it("discards the source tool snapshot when a switch interrupts a streaming Vibe exit", async () => {
+			await bootVibe();
+			streaming = true;
+			const aborting = Promise.withResolvers<void>();
+			const resume = Promise.withResolvers<void>();
+			spyOn(session, "abort").mockImplementation(async () => {
+				aborting.resolve();
+				await resume.promise;
+			});
+			const restore = spyOn(session, "deactivateVibeTools");
+			const exit = mode.handleVibeModeCommand();
+			try {
+				await aborting.promise;
+				await switchTo("none");
+				expect(mode.vibeModeEnabled).toBe(false);
+				expect(restore).not.toHaveBeenCalled();
+			} finally {
+				streaming = false;
+				resume.resolve();
+				await exit;
+			}
+			expect(restore.mock.calls).toEqual([[[]]]);
+		});
 
 		it("clears an active goal and restores its pre-goal tools", async () => {
 			await boot();

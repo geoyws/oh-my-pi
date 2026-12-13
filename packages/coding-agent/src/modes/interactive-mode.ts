@@ -3821,7 +3821,7 @@ export class InteractiveMode implements InteractiveModeContext {
 				if (this.vibeModeEnabled) return conflict("vibe");
 				return () => this.#enterPlanMode();
 			case "vibe":
-				if (request.action === "exit") return this.vibeModeEnabled ? () => this.#exitVibeMode() : undefined;
+				if (request.action === "exit") return this.planVibeExit();
 				if (request.action !== "enter") break;
 				if (this.vibeModeEnabled) return undefined;
 				if (planBlocks) return conflict("plan");
@@ -7270,6 +7270,10 @@ export class InteractiveMode implements InteractiveModeContext {
 		}
 	}
 
+	protected planVibeExit(): (() => Promise<void>) | undefined {
+		return this.vibeModeEnabled ? () => this.#exitVibeMode() : undefined;
+	}
+
 	async #exitVibeMode(): Promise<void> {
 		const inFlight = this.#vibeModeExit;
 		if (inFlight) {
@@ -7307,7 +7311,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		try {
 			await exit;
 		} finally {
-			if (this.#vibeModeExit === exit) this.#vibeModeExit = undefined;
+			this.#vibeModeExit = undefined;
 		}
 	}
 

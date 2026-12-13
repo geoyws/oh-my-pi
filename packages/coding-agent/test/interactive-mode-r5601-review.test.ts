@@ -620,11 +620,19 @@ describe("InteractiveMode plan review surfaces (lines 6373-7029)", () => {
 				configurable: true,
 				get: () => ({ ...model, contextWindow: undefined }),
 			});
-			const usage = spyOn(session, "getContextUsage").mockReturnValue(undefined);
+			const usage = spyOn(session, "getContextUsage").mockReturnValue({
+				tokens: 99,
+				contextWindow: 100,
+				percent: 99,
+			});
+			const overlay = spyOn(mode, "showPlanReview").mockResolvedValue(undefined);
 
-			await review(url, undefined);
+			await mode.handlePlanApproval({ planFilePath: url, title: "Ship", planExists: true });
 
 			expect(usage).toHaveBeenCalledWith();
+			const [, , labels, options] = overlay.mock.calls[0];
+			expect(labels[2]).toBe("Approve and keep context (~99 / 100)");
+			expect(options?.disabledIndices).toContain(2);
 		});
 
 		describe("execution tier", () => {
