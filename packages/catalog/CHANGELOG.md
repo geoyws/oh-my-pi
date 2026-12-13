@@ -4,7 +4,8 @@
 
 ### Fixed
 
-- Fixed `openai-codex/gpt-6.2-astra` not appearing in Codex discovery: the backend omits it at client version 0.159.0 and lists it at 0.172.0, so Codex requests now report 0.172.0, the current Codex CLI release.
+- Fixed `openai-codex/gpt-6.3-astra` not appearing in Codex discovery: the backend omits it at client version 0.172.0 and lists it at 0.177.3, so Codex requests now report 0.177.3, the current Codex CLI release.
+- Fixed `openai-codex/gpt-6.2-astra` not appearing in Codex discovery: the backend omits it at client version 0.159.0 and lists it at 0.172.0, so the Codex client pin is now at least 0.172.0.
 
 ### Changed
 

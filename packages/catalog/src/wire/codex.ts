@@ -29,10 +29,11 @@ export function isOfficialCodexApiUrl(baseUrl: string | undefined): boolean {
  * `/models?client_version=` and `/responses`, independently of a model's
  * declared `minimal_client_version`: GPT-6.1 Sol declares 0.153.0 yet is
  * omitted from `/models` at 0.155.1 and listed at 0.159.0, and GPT-6.2 Astra
- * is absent at 0.159.0 and listed at 0.172.0 (measured 2026-11-26). An older pin
- * silently hides newer SKUs from discovery.
+ * is absent at 0.159.0 and listed at 0.172.0 (measured 2026-11-26), and
+ * GPT-6.3 Astra is absent at 0.172.0 and listed at 0.177.3 (measured
+ * 2026-12-13). An older pin silently hides newer SKUs from discovery.
  */
-export const CODEX_CLIENT_VERSION = "0.172.0";
+export const CODEX_CLIENT_VERSION = "0.177.3";
 
 export const OPENAI_HEADERS = {
 	BETA: "OpenAI-Beta",
