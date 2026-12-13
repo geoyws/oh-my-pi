@@ -386,6 +386,40 @@ describe("InteractiveMode plan mode (lines 5615-7082)", () => {
 			expect(statuses).toEqual([]);
 		});
 
+		it("ignores a retained Vibe exit while target tool preservation is pending", async () => {
+			await bootVibe();
+			const exit = mode["planVibeExit"]();
+			if (!exit) throw new Error("Expected an enabled Vibe exit");
+			await session.setActiveToolsByName(["lookup"]);
+			const preserving = Promise.withResolvers<void>();
+			const resume = Promise.withResolvers<void>();
+			const preserve = session.removeVibeToolsPreservingActive.bind(session);
+			spyOn(session, "removeVibeToolsPreservingActive").mockImplementation(async () => {
+				preserving.resolve();
+				await resume.promise;
+				return preserve();
+			});
+			const reconcile = switchTo("none");
+			await preserving.promise;
+			streaming = true;
+			statuses.length = 0;
+			const abort = spyOn(session, "abort").mockResolvedValue(undefined);
+			const kill = spyOn(VibeSessionRegistry.global(), "killAll").mockResolvedValue(0);
+			const restore = spyOn(session, "deactivateVibeTools");
+			try {
+				await exit();
+			} finally {
+				resume.resolve();
+				await reconcile;
+			}
+
+			expect(kill).not.toHaveBeenCalled();
+			expect(abort).not.toHaveBeenCalled();
+			expect(restore).not.toHaveBeenCalled();
+			expect(session.getEnabledToolNames()).toEqual(["lookup"]);
+			expect(statuses).toEqual([]);
+		});
+
 		it("keeps target tools when killAll finishes during the preserving registry mutation", async () => {
 			await boot({ targetTool: true });
 			await session.setActiveToolsByName([]);

@@ -5877,12 +5877,12 @@ export class InteractiveMode implements InteractiveModeContext {
 			// #vibeModePreviousTools snapshot belongs to the SOURCE session, so
 			// applying it here would clobber the target's tools — strip only the
 			// transient vibe tools and keep the target's active set intact.
-			// Invalidate an exit waiting on killAll before it can enqueue a stale restore.
+			// Block retained exits and invalidate in-flight exits before yielding ownership.
+			this.vibeModeEnabled = false;
 			this.#vibeModePreviousTools = undefined;
 			this.#vibeModeOwnerScope = undefined;
 			await this.session.removeVibeToolsPreservingActive();
 			this.session.setVibeModeState(undefined);
-			this.vibeModeEnabled = false;
 			if (ownerScope && !options?.vibeScopeAlreadySuspended) {
 				await VibeSessionRegistry.global().suspendScope(ownerScope, this.session.asyncJobManager);
 			}
