@@ -29,6 +29,7 @@ import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
 import { HistoryStorage } from "@oh-my-pi/pi-coding-agent/session/history-storage";
 import { closeSessionIndex } from "@oh-my-pi/pi-coding-agent/session/session-index";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { VibeSessionRegistry } from "@oh-my-pi/pi-coding-agent/vibe/runtime";
 import { Composer } from "@oh-my-pi/pi-tui/prompt/composer";
 import { initTheme } from "@oh-my-pi/pi-tui/theme";
 import { logger, TempDir } from "@oh-my-pi/pi-utils";
@@ -40,12 +41,7 @@ describe("InteractiveMode plan mode (lines 5615-7082)", () => {
 	let tempDir: TempDir;
 	let authStorage: AuthStorage;
 	let session: AgentSession;
-	class SwitchableMode extends InteractiveMode {
-		captureVibeExit() {
-			return this.planVibeExit();
-		}
-	}
-	let mode: SwitchableMode;
+	let mode: InteractiveMode;
 	let streaming: boolean;
 	let sonnet: Model;
 	let opus: Model;
@@ -59,6 +55,7 @@ describe("InteractiveMode plan mode (lines 5615-7082)", () => {
 	async function boot(
 		options: {
 			planEnabled?: boolean;
+			targetTool?: boolean;
 			prepare?: (sessionManager: SessionManager, settings: Settings) => void;
 		} = {},
 	): Promise<void> {
@@ -85,6 +82,20 @@ describe("InteractiveMode plan mode (lines 5615-7082)", () => {
 		options.prepare?.(sessionManager, local);
 		session = new AgentSession({
 			agent: new Agent({ initialState: { model: sonnet, systemPrompt: ["Test"], tools: [], messages: [] } }),
+			toolRegistry: options.targetTool
+				? new Map([
+						[
+							"lookup",
+							{
+								name: "lookup",
+								label: "Lookup",
+								description: "Look up a value",
+								parameters: { type: "object", properties: {} },
+								execute: async () => ({ content: [], details: {} }),
+							},
+						],
+					])
+				: undefined,
 			sessionManager,
 			settings: local,
 			modelRegistry,
@@ -101,7 +112,7 @@ describe("InteractiveMode plan mode (lines 5615-7082)", () => {
 			reconcileSwitch = reconciler ?? undefined;
 			setReconciler(reconciler);
 		});
-		mode = new SwitchableMode(
+		mode = new InteractiveMode(
 			session,
 			"test",
 			undefined,
@@ -337,51 +348,50 @@ describe("InteractiveMode plan mode (lines 5615-7082)", () => {
 		}
 
 		async function bootVibe(): Promise<void> {
-			await boot();
+			await boot({ targetTool: true });
 			spyOn(session, "activateVibeTools").mockResolvedValue(undefined);
 			spyOn(session, "getEnabledToolNames").mockReturnValueOnce(["read"]);
 			await mode.handleVibeModeCommand();
 			expect(mode.vibeModeEnabled).toBe(true);
 		}
 
-		it("ignores a retained Vibe exit after switching to a non-Vibe session", async () => {
-			await bootVibe();
-			const exit = mode.captureVibeExit();
-			if (!exit) throw new Error("Expected an enabled Vibe exit");
-			await switchTo("none");
-			expect(mode.vibeModeEnabled).toBe(false);
-			const teardown = spyOn(session, "runModeExitTeardown");
-			statuses.length = 0;
+		for (const [phase, reenter] of [
+			["abort", false],
+			["abort", true],
+			["kill", false],
+			["kill", true],
+			["deactivate", false],
+		] as const) {
+			const target = reenter ? "a new Vibe session" : "a non-Vibe session";
+			it(`preserves ${target} when a switch interrupts Vibe exit during ${phase}`, async () => {
+				await bootVibe();
+				const switchSession = async () => {
+					streaming = false;
+					await session.setActiveToolsByName(["lookup"]);
+					await switchTo("none");
+					expect(mode.vibeModeEnabled).toBe(false);
+					expect(session.getEnabledToolNames()).toEqual(["lookup"]);
+					if (reenter) await mode.handleVibeModeCommand();
+					statuses.length = 0;
+				};
+				streaming = phase === "abort";
+				spyOn(session, "abort").mockImplementation(switchSession);
+				const kill = spyOn(VibeSessionRegistry.global(), "killAll").mockImplementation(async () => {
+					if (phase === "kill") await switchSession();
+					return 0;
+				});
+				const restore = spyOn(session, "deactivateVibeTools");
+				if (phase === "deactivate") restore.mockImplementation(switchSession);
 
-			await exit();
+				await mode.handleVibeModeCommand();
 
-			expect(teardown).not.toHaveBeenCalled();
-			expect(statuses).toEqual([]);
-		});
-
-		it("discards the source tool snapshot when a switch interrupts a streaming Vibe exit", async () => {
-			await bootVibe();
-			streaming = true;
-			const aborting = Promise.withResolvers<void>();
-			const resume = Promise.withResolvers<void>();
-			spyOn(session, "abort").mockImplementation(async () => {
-				aborting.resolve();
-				await resume.promise;
+				expect(session.getEnabledToolNames()).toEqual(["lookup"]);
+				expect(mode.vibeModeEnabled).toBe(reenter);
+				if (phase === "abort") expect(kill).not.toHaveBeenCalled();
+				if (phase !== "deactivate") expect(restore).not.toHaveBeenCalled();
+				expect(statuses).toEqual([]);
 			});
-			const restore = spyOn(session, "deactivateVibeTools");
-			const exit = mode.handleVibeModeCommand();
-			try {
-				await aborting.promise;
-				await switchTo("none");
-				expect(mode.vibeModeEnabled).toBe(false);
-				expect(restore).not.toHaveBeenCalled();
-			} finally {
-				streaming = false;
-				resume.resolve();
-				await exit;
-			}
-			expect(restore.mock.calls).toEqual([[[]]]);
-		});
+		}
 
 		it("clears an active goal and restores its pre-goal tools", async () => {
 			await boot();
