@@ -178,12 +178,16 @@ export function ResultText({
 	);
 }
 
+/** Types a blob URL may open as: HTML and SVG documents would run script in this page's origin. */
+const RASTER_IMAGE_TYPE = /^image\/(?:png|jpeg|gif|webp|avif|bmp)$/i;
+
 function openImage(img: ToolResultImage): void {
 	try {
 		const bin = atob(img.data);
 		const bytes = new Uint8Array(bin.length);
 		for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-		const url = URL.createObjectURL(new Blob([bytes], { type: img.mimeType }));
+		const type = RASTER_IMAGE_TYPE.test(img.mimeType) ? img.mimeType : "application/octet-stream";
+		const url = URL.createObjectURL(new Blob([bytes], { type }));
 		window.open(url, "_blank", "noopener");
 		setTimeout(() => URL.revokeObjectURL(url), 60_000);
 	} catch {

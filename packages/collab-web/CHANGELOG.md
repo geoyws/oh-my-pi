@@ -5,6 +5,7 @@
 ### Fixed
 
 - Fixed remote images in Markdown loading as soon as a live transcript was opened: they now show as their alt text, and embedded `data:` images still render.
+- Fixed clicking a tool-result image running script when its declared type was HTML or SVG: only PNG, JPEG, GIF, WebP, AVIF and BMP open in a tab, anything else downloads.
 - Fixed the browser guest's composer staying empty after the host refused a prompt (its `before_user_message` gate, e.g. a secret): the refused text comes back into the composer, ahead of anything typed since
 ## [18.13.3] - 2026-10-28
 

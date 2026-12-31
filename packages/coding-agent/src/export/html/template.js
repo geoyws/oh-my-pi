@@ -473,6 +473,11 @@
         return div.innerHTML;
       }
 
+      // escapeHtml leaves quotes alone, so attribute values need this one
+      function escapeAttr(text) {
+        return escapeHtml(text).replace(/"/g, '&quot;');
+      }
+
       function canonicalizeMessage(text) {
         if (!text) return '';
         const trimmed = text.trim();
@@ -532,7 +537,7 @@
               if (toolCall) {
                 return labelHtml + `<span class="tree-role-tool">${escapeHtml(formatToolCall(toolCall.name, toolCall.arguments))}</span>`;
               }
-              return labelHtml + `<span class="tree-role-tool">[${msg.toolName || 'tool'}]</span>`;
+              return labelHtml + `<span class="tree-role-tool">[${escapeHtml(msg.toolName || 'tool')}]</span>`;
             }
             if (msg.role === 'bashExecution') {
               const cmd = truncate(normalizeTreeText(msg.command || ''));
@@ -542,7 +547,7 @@
               const code = truncate(normalizeTreeText(msg.code || ''));
               return labelHtml + `<span class="tree-role-tool">[js]:</span> ${escapeHtml(code)}`;
             }
-            return labelHtml + `<span class="tree-muted">[${msg.role}]</span>`;
+            return labelHtml + `<span class="tree-muted">[${escapeHtml(msg.role)}]</span>`;
           }
           case 'compaction':
             return labelHtml + `<span class="tree-compaction">[compaction: ${Math.round(entry.tokensBefore/1000)}k tokens]</span>`;
@@ -557,11 +562,11 @@
           case 'model_change':
             return labelHtml + `<span class="tree-muted">[model: ${escapeHtml(entry.model)}]</span>`;
           case 'thinking_level_change':
-            return labelHtml + `<span class="tree-muted">[thinking: ${entry.thinkingLevel}]</span>`;
+            return labelHtml + `<span class="tree-muted">[thinking: ${escapeHtml(entry.thinkingLevel)}]</span>`;
           case 'mode_change':
             return labelHtml + `<span class="tree-muted">[mode: ${escapeHtml(entry.mode)}]</span>`;
           default:
-            return labelHtml + `<span class="tree-muted">[${entry.type}]</span>`;
+            return labelHtml + `<span class="tree-muted">[${escapeHtml(entry.type)}]</span>`;
         }
       }
 
@@ -1116,7 +1121,7 @@
        * Render the copy-link button HTML for a message.
        */
       function renderCopyLinkButton(entryId) {
-        return `<button class="copy-link-btn" data-entry-id="${entryId}" title="Copy link to this message">
+        return `<button class="copy-link-btn" data-entry-id="${escapeAttr(entryId)}" title="Copy link to this message">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
             <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
@@ -1127,7 +1132,8 @@
       function renderEntry(entry, sctx) {
         const ts = formatTimestamp(entry.timestamp);
         const tsHtml = ts ? `<div class="message-timestamp">${ts}</div>` : '';
-        const entryId = `${sctx.idPrefix}${entry.id}`;
+        // Session files are untrusted: every field below is escaped where it enters the HTML.
+        const entryId = escapeAttr(`${sctx.idPrefix}${entry.id}`);
         // Share links target main-session entries only; overlays skip them.
         const copyBtnHtml = sctx.prefix === '' ? renderCopyLinkButton(entry.id) : '';
 
@@ -1143,7 +1149,7 @@
               if (images.length > 0) {
                 html += '<div class="message-images">';
                 for (const img of images) {
-                  html += `<img src="data:${img.mimeType};base64,${img.data}" class="message-image" />`;
+                  html += `<img src="${escapeAttr(`data:${img.mimeType};base64,${img.data}`)}" class="message-image" />`;
                 }
                 html += '</div>';
               }
@@ -1176,7 +1182,7 @@
             // Walk message.content once. Do not bucket blocks by type.
             for (let blockIndex = 0; blockIndex < msg.content.length; blockIndex++) {
               const block = msg.content[blockIndex];
-              const blockId = assistantBlockDomId(entry.id, blockIndex, sctx);
+              const blockId = escapeAttr(assistantBlockDomId(entry.id, blockIndex, sctx));
               // Narration is prose for the user that the provider returned as thinking.
               const answerText = block.type === 'text' ? block.text : block.type === 'thinking' && block.narration ? block.thinking : undefined;
               if (answerText !== undefined) {
@@ -1192,7 +1198,7 @@
                   <div class="thinking-collapsed">Thinking ...</div>
                 </div>`;
               } else if (block.type === 'image') {
-                html += `<div class="message-images" id="${blockId}"><img src="data:${block.mimeType};base64,${block.data}" class="message-image" /></div>`;
+                html += `<div class="message-images" id="${blockId}"><img src="${escapeAttr(`data:${block.mimeType};base64,${block.data}`)}" class="message-image" /></div>`;
               } else if (block.type === 'toolCall') {
                 html += renderToolCall(block, sctx, blockId);
               }
@@ -1216,7 +1222,7 @@
             if (msg.cancelled) {
               html += '<div style="color: var(--warning)">(cancelled)</div>';
             } else if (msg.exitCode !== 0 && msg.exitCode !== null) {
-              html += `<div style="color: var(--error)">(exit ${msg.exitCode})</div>`;
+              html += `<div style="color: var(--error)">(exit ${escapeHtml(msg.exitCode)})</div>`;
             }
             html += '</div>';
             return html;
@@ -1230,7 +1236,7 @@
             if (msg.cancelled) {
               html += '<div style="color: var(--warning)">(cancelled)</div>';
             } else if (msg.exitCode !== 0 && msg.exitCode !== null) {
-              html += `<div style="color: var(--error)">(exit ${msg.exitCode})</div>`;
+              html += `<div style="color: var(--error)">(exit ${escapeHtml(msg.exitCode)})</div>`;
             }
             html += '</div>';
             return html;
@@ -1253,8 +1259,8 @@
         if (entry.type === 'compaction') {
           return `<div class="compaction" id="${entryId}" onclick="this.classList.toggle('expanded')">
             <div class="compaction-label">[compaction]</div>
-            <div class="compaction-collapsed">Compacted from ${entry.tokensBefore.toLocaleString()} tokens</div>
-            <div class="compaction-content"><strong>Compacted from ${entry.tokensBefore.toLocaleString()} tokens</strong>\n\n${escapeHtml(entry.summary)}</div>
+            <div class="compaction-collapsed">Compacted from ${escapeHtml(entry.tokensBefore.toLocaleString())} tokens</div>
+            <div class="compaction-content"><strong>Compacted from ${escapeHtml(entry.tokensBefore.toLocaleString())} tokens</strong>\n\n${escapeHtml(entry.summary)}</div>
           </div>`;
         }
 
@@ -1480,11 +1486,6 @@
       // Escape HTML tags in text (but not code blocks)
       function escapeHtmlTags(text) {
         return text.replace(/<(?=[a-zA-Z\/])/g, '&lt;');
-      }
-
-      // escapeHtml leaves quotes alone, so attribute values need this one
-      function escapeAttr(text) {
-        return escapeHtml(text).replace(/"/g, '&quot;');
       }
 
       // Same rule as safeHref in collab-web's transcript/Markdown.tsx. The URL

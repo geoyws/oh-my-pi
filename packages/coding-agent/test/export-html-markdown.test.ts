@@ -29,7 +29,7 @@ interface MinimalSession {
 		timestamp: string;
 		cwd: string;
 	};
-	entries: MinimalMessageEntry[];
+	entries: Array<MinimalMessageEntry | Record<string, unknown>>;
 	leafId: string;
 }
 
@@ -83,7 +83,7 @@ function renderSession(session: MinimalSession) {
 	return document;
 }
 
-function createSession(entries: MinimalMessageEntry[], leafId: string, id: string): MinimalSession {
+function createSession(entries: MinimalSession["entries"], leafId: string, id: string): MinimalSession {
 	return {
 		header: {
 			type: "session",
@@ -218,6 +218,76 @@ describe("HTML export Markdown", () => {
 		const rendered = renderMarkdown('<advisory severity="info">\nKeep **this** advice.\n</advisory>');
 
 		expect(rendered.textContent?.trim()).toBe("Keep this advice.");
+	});
+
+	test("keeps quote-bearing image types, image data and entry ids inside their attributes", () => {
+		const mimeType = 'image/png" onerror="alert(1)';
+		const data = 'AA=="><script>alert(2)</script><i title="';
+		const image = { type: "image", mimeType, data };
+		const timestamp = "2026-01-01T00:00:00.000Z";
+		const userId = 'u" onclick="alert(3)';
+		const assistantId = 'a"><script>alert(4)</script>';
+		const toolCall = { type: "toolCall", id: "t", name: "read", arguments: {} };
+		const document = renderSession(
+			createSession(
+				[
+					{ type: "message", id: userId, parentId: null, timestamp, message: { role: "user", content: [image] } },
+					{
+						type: "message",
+						id: assistantId,
+						parentId: userId,
+						timestamp,
+						message: { role: "assistant", content: [image, toolCall] },
+					},
+				],
+				assistantId,
+				"hostile-attributes",
+			),
+		);
+
+		const messages = document.querySelector("#messages");
+		const images = [...(messages?.querySelectorAll("img") ?? [])];
+		const src = `data:${mimeType};base64,${data}`;
+		expect(images.map(img => img.getAttribute("src"))).toEqual([src, src]);
+		expect(messages?.querySelectorAll("[onerror], [onclick], script, i").length).toBe(0);
+		expect(messages?.querySelector(".user-message")?.getAttribute("id")).toBe(`entry-${userId}`);
+		const copyButtons = [...(messages?.querySelectorAll(".copy-link-btn") ?? [])];
+		expect(copyButtons.map(button => button.getAttribute("data-entry-id"))).toEqual([userId, assistantId]);
+		expect(messages?.querySelector(".message-images[id]")?.getAttribute("id")).toBe(`entry-${assistantId}-block-0`);
+		expect(messages?.querySelector("omp-tool-view")?.getAttribute("id")).toBe(`entry-${assistantId}-block-1`);
+	});
+
+	test("shows markup in unvalidated entry fields as text in the transcript and the tree", () => {
+		const markup = "<img src=x onerror=alert(1)>";
+		const messages = [
+			{ role: "user", content: "start" },
+			{ role: "bashExecution", command: "ls", output: "", exitCode: markup },
+			{ role: "jsExecution", code: "1", output: "", exitCode: markup },
+			{ role: "toolResult", toolCallId: "gone", toolName: markup, content: [] },
+			{ role: markup, content: [] },
+		];
+		const hostile = [
+			...messages.map(message => ({ type: "message", message })),
+			{ type: "compaction", tokensBefore: markup, summary: "s" },
+			{ type: "thinking_level_change", thinkingLevel: markup },
+			{ type: markup },
+		];
+		const entries = hostile.map((entry, i) => ({
+			...entry,
+			id: `e${i}`,
+			parentId: i === 0 ? null : `e${i - 1}`,
+			timestamp: "2026-01-01T00:00:00.000Z",
+		}));
+		const document = renderSession(createSession(entries, `e${entries.length - 1}`, "hostile-fields"));
+		document.querySelector('.filter-btn[data-filter="all"]')?.click();
+
+		expect(document.querySelectorAll("#messages img, .tree-content img").length).toBe(0);
+		const transcript = document.querySelector("#messages")?.textContent;
+		expect(transcript?.split(`(exit ${markup})`).length).toBe(3);
+		expect(transcript?.split(`Compacted from ${markup} tokens`).length).toBe(3);
+		const tree = [...document.querySelectorAll(".tree-content")].map(node => node.textContent);
+		expect(tree.filter(text => text === `[${markup}]`).length).toBe(3);
+		expect(tree).toContain(`[thinking: ${markup}]`);
 	});
 
 	test("renders a deep valid conversation tree without overflowing the call stack", () => {

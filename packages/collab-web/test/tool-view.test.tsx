@@ -1,6 +1,42 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
+import { Children, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { ResultImages } from "../src/tool-render/parts";
 import { ToolView } from "../src/tool-render/ToolView";
+
+describe("ResultImages", () => {
+	it("opens raster images as images and any other declared type as a download", () => {
+		const types = ["image/png", "text/html", "image/svg+xml", "image/png, text/html"];
+		const root = ResultImages({
+			result: { content: types.map(mimeType => ({ type: "image", mimeType, data: "AA==" })) },
+		}) as ReactElement<{ children: ReactNode }>;
+		const blobs: Blob[] = [];
+		const createUrl = spyOn(URL, "createObjectURL").mockImplementation(blob => {
+			blobs.push(blob as Blob);
+			return "blob:test";
+		});
+		const revokeTimer = spyOn(globalThis, "setTimeout").mockImplementation((() => 0) as unknown as typeof setTimeout);
+		const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+		Object.defineProperty(globalThis, "window", { value: { open: () => null }, configurable: true });
+		try {
+			Children.forEach(root.props.children, button => {
+				if (isValidElement<{ onClick(): void }>(button)) button.props.onClick();
+			});
+		} finally {
+			createUrl.mockRestore();
+			revokeTimer.mockRestore();
+			if (previousWindow) Object.defineProperty(globalThis, "window", previousWindow);
+			else Reflect.deleteProperty(globalThis, "window");
+		}
+
+		expect(blobs.map(blob => blob.type)).toEqual([
+			"image/png",
+			"application/octet-stream",
+			"application/octet-stream",
+			"application/octet-stream",
+		]);
+	});
+});
 
 describe("ToolView xd:// dispatches", () => {
 	it("renders successful execute-mode xdev writes as the inner generate_image tool", () => {
