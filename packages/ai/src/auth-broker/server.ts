@@ -13,6 +13,8 @@
 import { type Type, type } from "@oh-my-pi/omptype";
 import { logger } from "@oh-my-pi/pi-utils";
 import type { AuthCredentialSnapshotEntry, AuthStorage, StoredCredentialBlock } from "../auth-storage";
+import { isAuthorized } from "../auth-gateway/http";
+import * as AIError from "../error";
 import { parseBind } from "../utils/parse-bind";
 import { resolvePeer } from "../utils/resolve-peer";
 import { AuthBrokerRefresher, type AuthBrokerRefresherSchedule } from "./refresher";
@@ -59,8 +61,13 @@ const SSE_KEEPALIVE = TEXT_ENCODER.encode(": keepalive\n\n");
 export interface AuthBrokerServerOptions {
 	/** Underlying credential storage (wraps the local SQLite store on the broker). */
 	storage: AuthStorage;
-	/** Listen address; accepts `host:port` or just `port`. */
+	/** Listen address; accepts `host:port` or just `port`. A non-loopback host needs {@link allowPlainHttp}. */
 	bind?: string;
+	/**
+	 * Permit a non-loopback `bind`. The broker speaks plain HTTP, so its bearer
+	 * token and vault snapshots are readable on the network path. Default false.
+	 */
+	allowPlainHttp?: boolean;
 	/** Accept any of these bearer tokens. Empty disables auth (loopback only). */
 	bearerTokens: string[];
 	/** Honor forwarded peer headers only when the connecting proxy is trusted. Default false. */
@@ -105,13 +112,9 @@ function empty(status: number, headers?: Record<string, string>): Response {
 	return new Response(null, { status, headers });
 }
 
-function isAuthorized(req: Request, tokens: ReadonlySet<string>): boolean {
-	if (tokens.size === 0) return true;
-	const header = req.headers.get("authorization");
-	if (!header) return false;
-	const match = header.match(/^Bearer\s+(.+)$/i);
-	if (!match) return false;
-	return tokens.has(match[1].trim());
+/** True for bind hosts only this machine can reach. Any other name counts as remote. */
+function isLoopbackBindHost(hostname: string): boolean {
+	return /^(?:localhost|\[?::1\]?|127(?:\.\d{1,3}){3})$/i.test(hostname);
 }
 
 function supportsCodexMeterBlockScopes(req: Request): boolean {
@@ -808,6 +811,16 @@ function serveSnapshotStream(
 /** Boot the broker. Caller owns lifecycle; `handle.close()` to stop. */
 export function startAuthBroker(opts: AuthBrokerServerOptions): AuthBrokerServerHandle {
 	const bind = parseBind(opts.bind ?? DEFAULT_AUTH_BROKER_BIND);
+	if (!isLoopbackBindHost(bind.hostname)) {
+		if (!opts.allowPlainHttp) {
+			throw new AIError.ConfigurationError(
+				`Refusing to bind the auth-broker to non-loopback '${bind.hostname}' over plain HTTP; bind to loopback behind TLS or a tunnel, or pass --allow-plain-http.`,
+			);
+		}
+		logger.warn("auth-broker serves the credential vault over plain HTTP on a non-loopback address", {
+			hostname: bind.hostname,
+		});
+	}
 	const tokens = new Set<string>(opts.bearerTokens);
 	const version = opts.version;
 	const streamKeepaliveMs = opts.streamKeepaliveMs ?? DEFAULT_STREAM_KEEPALIVE_MS;

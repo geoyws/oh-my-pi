@@ -149,7 +149,11 @@ export interface AuthGatewayFormatModule {
 export interface AuthGatewayServerOptions {
 	/** Listen address. Default `127.0.0.1:4000`. */
 	bind?: string;
-	/** Accept any of these bearer tokens. Empty allows unauthenticated calls unless `clients` is set. */
+	/**
+	 * Accept any of these bearer tokens. Empty allows unauthenticated calls
+	 * unless `clients` is set, but then refuses (403) any request carrying an
+	 * `Origin` header or a Host other than `localhost` or an IP address.
+	 */
 	bearerTokens: string[];
 	/**
 	 * Scoped clients, each admitted by its own bearer and limited to its models

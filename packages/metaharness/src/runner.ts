@@ -175,7 +175,8 @@ Dataset / scale:
 
 Gateway (auth, no keys in container):
       --gateway-url <url>        Default http://host.docker.internal:4000
-      --gateway-token <tok>      Default "no-auth" (gateway runs --no-auth)
+      --gateway-token <tok>      Default "no-auth". A --no-auth gateway refuses host names, so the
+                                 default URL needs the real token (omp auth-gateway token)
       --providers <csv>          Providers to route (default: model provider + anthropic,openai-codex)
       --no-gateway               Pass host provider API keys into containers instead
       --web-search               Enable omp web_search (off by default; can't auth via gateway)

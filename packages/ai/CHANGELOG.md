@@ -2,8 +2,14 @@
 
 ## [Unreleased]
 
+### Breaking Changes
+
+- `startAuthBroker` throws on a non-loopback `bind` unless `allowPlainHttp` is set, because the broker serves the credential vault over plain HTTP.
+
 ### Fixed
 
+- An auth-gateway without bearer auth now answers `403` to requests carrying an `Origin` header or a `Host` other than `localhost` or an IP address, and sends no CORS headers, so a website can no longer spend your subscriptions through it. Clients that reach it by name need the gateway token or an IP-address URL.
+- The auth-broker compares bearer tokens in constant time.
 - OpenAI Codex nested SSE retries (network failures and HTTP 408/429/5xx) now refuse a backoff that would land past `operationTimeoutMs` before sleeping it, instead of sleeping the full delay (a `Retry-After` hint can be up to 5 minutes) and only then failing; the access-program replay can no longer spend that wait twice.
 - Fixed OpenAI Codex WebSocket turns, steering continuations, and remote compaction failing before streaming while preserving raw-event callbacks and request telemetry.
 - Claude accounts with recovered quota no longer remain excluded by an old usage-limit cooldown when the usage endpoint explicitly reports an inactive shared window as `null`. Missing or malformed windows, exhausted generic limits, recent rejections, and auth/account-policy blocks retain their existing protection.

@@ -56,10 +56,10 @@ import {
 } from "./dispatch";
 import {
 	captureRequestHeaders,
-	corsHeaders,
 	gatewayResponseHeaders,
 	hasMisplacedBearer,
 	isAuthorized,
+	isBrowserReachable,
 	json,
 	readBearerToken,
 	resolveClientIdentity,
@@ -1034,18 +1034,32 @@ export function startAuthGateway(opts: AuthGatewayBootOptions): AuthGatewayServe
 			const url = new URL(req.url);
 			const pathname = url.pathname;
 			const socketPeer = server.requestIP(req)?.address ?? "unknown";
-			// CORS preflight is always answered without auth — browsers send
+			const bearerRequired = requireBearer;
+			// Without a bearer, any website the user visits could spend their
+			// subscriptions through this listener.
+			if (!bearerRequired && isBrowserReachable(req)) {
+				logger.info("auth-gateway browser request refused", {
+					method: req.method,
+					path: loggablePath(pathname),
+					peer: socketPeer,
+				});
+				return json(403, {
+					error: "gateway without bearer auth refuses requests with an Origin header or a Host other than localhost or an IP address",
+				});
+			}
+			const respond = (response: Response): Response => (bearerRequired ? withCors(response) : response);
+			// CORS preflight is answered without auth — browsers send
 			// preflights pre-authentication and a 401 here breaks the actual
 			// request before the bearer is ever attached.
 			if (req.method === "OPTIONS") {
-				return new Response(null, { status: 204, headers: corsHeaders(req) });
+				return respond(new Response(null, { status: 204 }));
 			}
 			if (req.method === "GET" && pathname === "/healthz") {
-				return withCors(json(200, { ok: true, version }), req);
+				return respond(json(200, { ok: true, version }));
 			}
 			let client: AuthGatewayClientScope | undefined;
 			let misplaceable: ReadonlySet<string> = tokens;
-			if (requireBearer && !(tokens.size > 0 && isAuthorized(req, tokens))) {
+			if (bearerRequired && !(tokens.size > 0 && isAuthorized(req, tokens))) {
 				const bearer = readBearerToken(req);
 				client = bearer === undefined ? undefined : clients.authenticate(bearer);
 				if (bearer === undefined || client === undefined) {
@@ -1054,20 +1068,20 @@ export function startAuthGateway(opts: AuthGatewayBootOptions): AuthGatewayServe
 						path: loggablePath(pathname),
 						peer: socketPeer,
 					});
-					return withCors(json(401, { error: "unauthorized" }), req);
+					return respond(json(401, { error: "unauthorized" }));
 				}
 				// Client tokens are configured as digests; the presented one is the only one held in full.
 				misplaceable = new Set([...tokens, bearer]);
 			}
 			if (hasMisplacedBearer(req, url, misplaceable)) {
-				return withCors(json(400, { error: "gateway bearer token outside Authorization" }), req);
+				return respond(json(400, { error: "gateway bearer token outside Authorization" }));
 			}
 			const peer = resolvePeer(req, socketPeer, opts.trustProxyHeaders);
-			if (!client) return withCors(await router.route(req, peer), req);
+			if (!client) return respond(await router.route(req, peer));
 			// Taken in the tick `authenticate` ran, so a reload cannot lift the restriction first.
 			const release = client.retain();
 			try {
-				return withCors(await router.route(req, peer, client), req);
+				return respond(await router.route(req, peer, client));
 			} finally {
 				release();
 			}

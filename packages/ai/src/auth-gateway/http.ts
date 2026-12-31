@@ -6,7 +6,7 @@
  */
 import { timingSafeEqual as nodeTimingSafeEqual } from "node:crypto";
 import * as os from "node:os";
-import { getInstallId } from "@oh-my-pi/pi-utils";
+import { getInstallId, isRebindingSafeHost } from "@oh-my-pi/pi-utils";
 import type { Api, Model } from "../types";
 import type { ClientUsageIdentity } from "../usage";
 
@@ -270,22 +270,31 @@ const CORS_HEADERS: Record<string, string> = {
 };
 
 /**
- * CORS headers for the auth-gateway. Currently echoes a wildcard origin; the
- * request is accepted so future tightening can mirror `Origin` without
- * threading the request through every caller.
+ * CORS headers for a gateway that requires a bearer: any origin may read a
+ * response, because only a holder of the token gets one worth reading. A
+ * gateway without a bearer MUST NOT send these; see {@link isBrowserReachable}.
  */
-export function corsHeaders(_req: Request): Record<string, string> {
+export function corsHeaders(): Record<string, string> {
 	return { ...CORS_HEADERS };
+}
+
+/**
+ * True when `req` shows signs of a web page: it carries an `Origin`, or its
+ * Host is a name an attacker's DNS could point here (rebinding). A gateway
+ * without a bearer has no other way to tell a website from a local client.
+ */
+export function isBrowserReachable(req: Request): boolean {
+	return req.headers.has("origin") || !isRebindingSafeHost(req.headers.get("host"));
 }
 
 /**
  * Re-emit `response` with CORS headers merged. The original response body is
  * passed through unchanged. Used by the gateway wrapper so every outbound
- * format-endpoint response carries the same CORS surface as the preflight.
+ * response of a bearer-protected gateway carries the same CORS surface as the preflight.
  */
-export function withCors(response: Response, req: Request): Response {
+export function withCors(response: Response): Response {
 	const headers = new Headers(response.headers);
-	const cors = corsHeaders(req);
+	const cors = corsHeaders();
 	for (const k in cors) headers.set(k, cors[k]);
 	return new Response(response.body, {
 		status: response.status,

@@ -2,7 +2,7 @@
  * `omp auth-broker` command handlers.
  *
  * Sub-verbs:
- *   - `serve [--bind=…] [--trust-proxy-headers]` — boots the broker against the local SQLite store.
+ *   - `serve [--bind=…] [--allow-plain-http] [--trust-proxy-headers]` — boots the broker against the local SQLite store.
  *   - `token` / `token --regenerate` — manages the bearer token file.
  *   - `login <provider> [--via=user@host]` — logs into a provider locally, or
  *     via SSH tunnel into a remote broker host.
@@ -51,6 +51,8 @@ export interface AuthBrokerCommandArgs {
 	flags: {
 		json?: boolean;
 		bind?: string;
+		/** `serve`: permit a non-loopback `bind`; the broker has no TLS. */
+		allowPlainHttp?: boolean;
 		trustProxyHeaders?: boolean;
 		regenerate?: boolean;
 		via?: string;
@@ -151,6 +153,7 @@ async function runServe(flags: AuthBrokerCommandArgs["flags"]): Promise<void> {
 	const handle = startAuthBroker({
 		storage,
 		bind,
+		allowPlainHttp: flags.allowPlainHttp,
 		bearerTokens: [token],
 		trustProxyHeaders: flags.trustProxyHeaders,
 		version: VERSION,

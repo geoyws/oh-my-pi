@@ -23,7 +23,10 @@ bun run serve --port 4700
    `dist/omp-linux-*` self-contained binaries).
 2. **Auth never enters containers.** A generated `models.yml` routes provider
    `baseUrl`s at the host pm2 auth-gateway; the gateway resolves credentials
-   host-side.
+   host-side. A gateway running `--no-auth` refuses requests addressed to a host
+   name, so the default `http://host.docker.internal:4000` needs a gateway with
+   auth and `--gateway-token "$(omp auth-gateway token)"`, or an IP-address
+   `--gateway-url`.
 3. **Harbor owns trials.** The runner/serve layer polls each trial's
    `result.json` for progress, spend, and outcomes.
 
