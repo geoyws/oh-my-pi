@@ -47,6 +47,8 @@ import indexHtml from "./web/index.html";
 const REPO_ROOT = path.resolve(import.meta.dir, "..", "..", "..");
 const PKG_DIR = path.resolve(import.meta.dir, "..");
 const DEFAULT_JOBS_DIR = path.join(REPO_ROOT, "runs", "harbor");
+/** The API launches processes and has no auth, so it is reachable from this machine only. */
+const LOOPBACK_HOST = "127.0.0.1";
 
 export type { LaunchRequest } from "./launch-args";
 
@@ -209,6 +211,7 @@ export class ManagerServer {
 		this.#store.syncAll();
 		this.#syncTimer = setInterval(() => this.#tick(), 2000);
 		this.#server = Bun.serve({
+			hostname: LOOPBACK_HOST,
 			port,
 			idleTimeout: 0,
 			// Bun bundles the dashboard (React + TSX) from the HTML import and
@@ -259,7 +262,31 @@ export class ManagerServer {
 		}
 	}
 
+	/**
+	 * Refuse browser requests from other sites, and POST bodies a page could
+	 * send without a CORS preflight. The allowed origins are fixed loopback
+	 * names, never the Host header, which a DNS-rebinding page controls.
+	 * Non-browser clients send no Origin; bodiless POSTs need no content type.
+	 */
+	#refuse(request: Request): Response | null {
+		const origin = request.headers.get("origin");
+		if (origin !== null) {
+			const port = this.#server?.port;
+			const own = ["localhost", LOOPBACK_HOST].some(host => new URL(`http://${host}:${port}`).origin === origin);
+			if (!own) return Response.json({ error: "origin not allowed" }, { status: 403 });
+		}
+		if (request.method === "POST" && request.body !== null) {
+			const mediaType = request.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase();
+			if (mediaType !== "application/json") {
+				return Response.json({ error: "content-type must be application/json" }, { status: 415 });
+			}
+		}
+		return null;
+	}
+
 	async #route(request: Request): Promise<Response> {
+		const refusal = this.#refuse(request);
+		if (refusal) return refusal;
 		const url = new URL(request.url);
 		const p = url.pathname;
 		try {
@@ -387,6 +414,7 @@ export class ManagerServer {
 			request.dataset ??
 			(benchmark === "harbor" ? "terminal-bench@2.0" : benchmark === "edit" ? "typescript-edit" : "squad-dev");
 		const jobName = request.jobName ?? defaultJobName(request.model);
+		assertSafeJobName(jobName);
 		if (this.#children.has(jobName) || this.#store.getRun(jobName)?.status === "running") {
 			throw new Error(`run ${jobName} is already running`);
 		}

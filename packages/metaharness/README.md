@@ -29,6 +29,13 @@ bun run serve --port 4700
 
 ## Server
 
+The server has no auth. It listens on `127.0.0.1` only, answers API requests
+with 403 when their `Origin` is not `http://localhost:<port>` or
+`http://127.0.0.1:<port>`, and answers a POST body that is not
+`application/json` with 415. Clients that send no `Origin` (curl, scripts) are
+accepted. For remote access, forward the same port over SSH:
+`ssh -L 4700:127.0.0.1:4700 <host>`.
+
 - `GET /` — experiments, runs, normalized traces, and a launch form for every benchmark.
 - `GET /api/experiments[?q=]` — experiment summaries across all benchmark types
   (`q` filters by id/goal substring).
@@ -61,6 +68,8 @@ bun run serve --port 4700
    `benchmark` is `harbor`, `edit`, or `snapcompact`. Harbor uses `dataset`,
    `include`, `timeoutMultiplier`, and `prewalk`; edit uses `include` as task IDs;
    SnapCompact uses `conditions` and treats `tasks` as the passage limit.
+
+   `jobName` must be a single path segment.
 
 - `GET /api/runs/:name` — `{ run, traces }` (syncs native artifacts on read).
 - `POST /api/runs/:name/cancel` — cancel a manager-launched run.
