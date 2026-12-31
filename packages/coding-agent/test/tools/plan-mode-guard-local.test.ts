@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, it } from "bun:test";
+import { afterEach, beforeAll, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -43,10 +43,18 @@ describe("resolvePlanPath local:// support", () => {
 	});
 
 	it("falls back to os tmp root when artifacts dir is unavailable", async () => {
-		const session = makeSession({ artifactsDir: null, sessionId: "session-42" });
-		expect(await resolvePlanPath(session, "local://memo.txt")).toBe(
-			path.join(os.tmpdir(), "omp-local", "session-42", "memo.txt"),
-		);
+		// Resolving the fallback root creates it, so keep it out of the real temp dir.
+		const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "plan-guard-tmp-"));
+		const tmpdir = vi.spyOn(os, "tmpdir").mockReturnValue(tempDir);
+		try {
+			const session = makeSession({ artifactsDir: null, sessionId: "session-42" });
+			expect(await resolvePlanPath(session, "local://memo.txt")).toBe(
+				path.join(tempDir, "omp-local", "session-42", "memo.txt"),
+			);
+		} finally {
+			tmpdir.mockRestore();
+			await removeWithRetries(tempDir);
+		}
 	});
 });
 
