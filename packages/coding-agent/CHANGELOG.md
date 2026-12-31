@@ -28,6 +28,7 @@
 
 ### Fixed
 
+- Plugin marketplace entries whose git URL, ref or SHA starts with `-` are refused instead of reaching `git` as options.
 - The browser tool's Chromium now keeps its process sandbox; `--no-sandbox` is passed only when OMP runs as root or in a container.
 - Switching sessions during `/vibe` exit no longer lets the old exit abort the new session's turn, stop its workers, overwrite its tools or report that Vibe was disabled there.
 - `/vibe <prompt>` no longer sends the prompt outside Vibe if a plan or goal blocks entry while the prompt is being checked.

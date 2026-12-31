@@ -586,17 +586,37 @@ impl GitRepo {
 	}
 }
 
+/// Refuse a clone operand git would parse as an option. Marketplace catalogs
+/// supply these values, and `git checkout <sha>` has no `--` form that still
+/// reads its operand as a revision.
+fn reject_option_like(name: &str, value: &str) -> Result<()> {
+	if value.starts_with('-') {
+		return Err(Error::backend("git clone", format!("{name} must not start with '-': {value}")));
+	}
+	Ok(())
+}
+
 /// Clone `url` into `target_dir`, removing the partial clone on any failure.
 ///
 /// Shallow (`--depth 1 --single-branch`) unless a specific SHA is pinned:
 /// a shallow clone only fetches the tip, so checking out a non-tip commit
 /// would fail with "reference is not a tree".
+///
+/// A `url`, ref or SHA starting with `-` is refused before anything runs.
 pub async fn clone(
 	url: &str,
 	target_dir: &Path,
 	options: &CloneOptions,
 	cancel: Option<CancellationToken>,
 ) -> Result<()> {
+	reject_option_like("url", url)?;
+	if let Some(ref_name) = &options.ref_name {
+		reject_option_like("ref", ref_name)?;
+	}
+	if let Some(sha) = &options.sha {
+		reject_option_like("sha", sha)?;
+	}
+
 	let absolute = std::path::absolute(target_dir)?;
 	let parent = absolute
 		.parent()
@@ -616,6 +636,7 @@ pub async fn clone(
 	} else if shallow {
 		args.push("--single-branch".to_owned());
 	}
+	args.push("--".to_owned());
 	args.push(url.to_owned());
 	args.push(absolute.to_string_lossy().into_owned());
 
@@ -728,5 +749,66 @@ mod tests {
 			String::from_utf8_lossy(&child.stdout),
 			String::from_utf8_lossy(&child.stderr)
 		);
+	}
+
+	fn clone_blocking(url: &str, target: &Path, options: &CloneOptions) -> Result<()> {
+		tokio::runtime::Runtime::new()
+			.expect("runtime")
+			.block_on(clone(url, target, options, None))
+	}
+
+	#[test]
+	fn clone_refuses_option_like_url_ref_and_sha() {
+		let dir = tempfile::tempdir().expect("tempdir");
+		let target = dir.path().join("parent/target");
+		let with_ref = CloneOptions { ref_name: Some("--orphan".to_owned()), ..Default::default() };
+		let with_sha = CloneOptions { sha: Some("--force".to_owned()), ..Default::default() };
+
+		for (name, url, options) in [
+			("url", "--template=/x", &CloneOptions::default()),
+			("ref", "https://example.invalid/r.git", &with_ref),
+			("sha", "https://example.invalid/r.git", &with_sha),
+		] {
+			let err = clone_blocking(url, &target, options).expect_err(name);
+			assert!(
+				err.to_string()
+					.contains(&format!("{name} must not start with '-'")),
+				"{name}: {err}"
+			);
+		}
+		assert!(!dir.path().join("parent").exists(), "refusal must precede any work");
+	}
+
+	#[test]
+	fn clone_checks_out_the_requested_ref_and_sha() {
+		let dir = tempfile::tempdir().expect("tempdir");
+		let source = dir.path().join("source");
+		let git = |args: &[&str]| {
+			let out = std::process::Command::new("git")
+				.args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+				.args(args)
+				.current_dir(dir.path())
+				.output()
+				.expect("spawn git");
+			assert!(out.status.success(), "git {args:?}: {out:?}");
+			String::from_utf8(out.stdout)
+				.expect("utf-8")
+				.trim()
+				.to_owned()
+		};
+		git(&["init", "-q", "-b", "main", "source"]);
+		git(&["-C", "source", "commit", "-q", "--allow-empty", "-m", "first"]);
+		let first = git(&["-C", "source", "rev-parse", "HEAD"]);
+		git(&["-C", "source", "commit", "-q", "--allow-empty", "-m", "second"]);
+		let second = git(&["-C", "source", "rev-parse", "HEAD"]);
+		let url = format!("file://{}", source.display());
+
+		let by_ref = CloneOptions { ref_name: Some("main".to_owned()), ..Default::default() };
+		clone_blocking(&url, &dir.path().join("by-ref"), &by_ref).expect("clone by ref");
+		assert_eq!(git(&["-C", "by-ref", "rev-parse", "HEAD"]), second);
+
+		let by_sha = CloneOptions { sha: Some(first.clone()), ..Default::default() };
+		clone_blocking(&url, &dir.path().join("by-sha"), &by_sha).expect("clone by sha");
+		assert_eq!(git(&["-C", "by-sha", "rev-parse", "HEAD"]), first);
 	}
 }
