@@ -73,6 +73,14 @@ const md = new Marked({
 			const titleAttr = title ? ` title="${escapeHtml(title)}"` : "";
 			return `<a href="${escapeHtml(url)}"${titleAttr} target="_blank" rel="noopener">${inner}</a>`;
 		},
+		// Embedded data only: a remote src would tell its host the session was
+		// opened, so it renders as its alt text.
+		image({ href, title, text }) {
+			const src = href.trim();
+			if (!/^data:image\//i.test(src)) return escapeHtml(text);
+			const titleAttr = title ? ` title="${escapeHtml(title)}"` : "";
+			return `<img src="${escapeHtml(src)}" alt="${escapeHtml(text)}"${titleAttr}>`;
+		},
 	},
 	breaks: true,
 });

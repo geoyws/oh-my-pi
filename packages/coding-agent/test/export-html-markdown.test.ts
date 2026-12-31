@@ -179,6 +179,47 @@ describe("HTML export Markdown", () => {
 		expect(names).toEqual(["Crew Ship", "Hover Ship"]);
 	});
 
+	test("renders raw HTML, unsafe links and remote images inert", () => {
+		const rendered = renderMarkdown(
+			[
+				"<img src=x onerror=alert(1)>",
+				"inline <img src=x onerror=alert(2)> [a](javascript:alert(1)) [ctl](\u0001javascript:alert(1)) [d](data:text/html,x)",
+				'![](https://evil.example/x.png) ![remote <b>](//evil.example/y.png "t") ![rel](z.png)',
+			].join("\n\n"),
+		);
+
+		expect(rendered.querySelectorAll("img, a, b, script").length).toBe(0);
+		expect(rendered.textContent).toContain("<img src=x onerror=alert(1)>");
+		expect(rendered.textContent).toContain("inline <img src=x onerror=alert(2)> a ctl d");
+		expect(rendered.textContent).toContain("remote <b> rel");
+		expect(rendered.innerHTML).not.toContain("evil.example");
+	});
+
+	test("keeps web and mail links and embedded images without letting titles add attributes", () => {
+		const rendered = renderMarkdown(
+			`[**web**](https://example.com/?a=1&b=2 'x" onmouseover="alert(1)') [mail](mailto:a@b.test) ![p" onerror="alert(1)](data:image/png;base64,AA== 'y" onload="alert(1)')`,
+		);
+
+		const [web, mail] = rendered.querySelectorAll("a");
+		expect(web?.getAttribute("href")).toBe("https://example.com/?a=1&b=2");
+		expect(web?.getAttribute("title")).toBe('x" onmouseover="alert(1)');
+		expect(web?.hasAttribute("onmouseover")).toBe(false);
+		expect(web?.querySelector("strong")?.textContent).toBe("web");
+		expect(mail?.getAttribute("href")).toBe("mailto:a@b.test");
+		const image = rendered.querySelector("img");
+		expect(image?.getAttribute("src")).toBe("data:image/png;base64,AA==");
+		expect(image?.getAttribute("alt")).toBe('p" onerror="alert(1)');
+		expect(image?.getAttribute("title")).toBe('y" onload="alert(1)');
+		expect(image?.hasAttribute("onerror")).toBe(false);
+		expect(image?.hasAttribute("onload")).toBe(false);
+	});
+
+	test("hides advisory wrapper tags but keeps their content", () => {
+		const rendered = renderMarkdown('<advisory severity="info">\nKeep **this** advice.\n</advisory>');
+
+		expect(rendered.textContent?.trim()).toBe("Keep this advice.");
+	});
+
 	test("renders a deep valid conversation tree without overflowing the call stack", () => {
 		const document = renderSession(createDeepChainSession(30_000));
 

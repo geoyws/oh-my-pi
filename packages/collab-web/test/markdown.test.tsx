@@ -69,6 +69,16 @@ describe("Transcript Markdown", () => {
 		expect(html).toContain('href="#anchor"');
 	});
 
+	it("drops remote images to their alt text and keeps embedded ones", () => {
+		const html = renderMarkdown(
+			'![](https://evil.example/x.png) ![shot <b>](//evil.example/y.png) ![ok"](data:image/png;base64,AA== "t")',
+		);
+
+		expect(html).not.toContain("evil.example");
+		expect(html).toContain("shot &lt;b&gt;");
+		expect(html.match(/<img[^>]*>/g)).toEqual(['<img src="data:image/png;base64,AA==" alt="ok&quot;" title="t">']);
+	});
+
 	it("typesets every delimiter form and marks display math", () => {
 		const inline = renderMarkdown("energy $E=mc^2$ and \\(x^2\\) here");
 		expect(inline).toContain('encoding="application/x-tex">E=mc^2</annotation>');

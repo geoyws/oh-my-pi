@@ -1482,6 +1482,25 @@
         return text.replace(/<(?=[a-zA-Z\/])/g, '&lt;');
       }
 
+      // escapeHtml leaves quotes alone, so attribute values need this one
+      function escapeAttr(text) {
+        return escapeHtml(text).replace(/"/g, '&quot;');
+      }
+
+      // Same rule as safeHref in collab-web's transcript/Markdown.tsx. The URL
+      // parser resolves the scheme as the browser will, stripping leading C0
+      // controls and embedded tabs/newlines that a text check would let through.
+      function safeHref(href) {
+        const trimmed = href.trim();
+        let protocol;
+        try {
+          ({ protocol } = new URL(trimmed, 'https://relative.invalid/'));
+        } catch {
+          return null;
+        }
+        return protocol === 'https:' || protocol === 'http:' || protocol === 'mailto:' ? trimmed : null;
+      }
+
       // Configure marked with syntax highlighting and HTML escaping for text
       marked.use({
         breaks: true,
@@ -1516,6 +1535,28 @@
           // Inline code: escape HTML
           codespan(token) {
             return `<code>${escapeHtml(token.text)}</code>`;
+          },
+          // Raw HTML (block and inline): shown as text, never emitted.
+          // Wrapper tags are hidden, as in collab-web.
+          html(token) {
+            const cleaned = token.text.replace(/<\/?(?:advisory|span|text)\b(?:\s[^>]*)?\s*\/?>/gi, '');
+            return escapeHtml(cleaned);
+          },
+          // Links: web and mail schemes only; anything else keeps just its label
+          link(token) {
+            const inner = this.parser.parseInline(token.tokens);
+            const url = safeHref(token.href);
+            if (url === null) return inner;
+            const titleAttr = token.title ? ` title="${escapeAttr(token.title)}"` : '';
+            return `<a href="${escapeAttr(url)}"${titleAttr} target="_blank" rel="noopener">${inner}</a>`;
+          },
+          // Images: embedded data only. A remote src would tell its host the
+          // session was opened, so it renders as its alt text.
+          image(token) {
+            const src = token.href.trim();
+            if (!/^data:image\//i.test(src)) return escapeHtml(token.text);
+            const titleAttr = token.title ? ` title="${escapeAttr(token.title)}"` : '';
+            return `<img src="${escapeAttr(src)}" alt="${escapeAttr(token.text)}"${titleAttr}>`;
           }
         }
       });
