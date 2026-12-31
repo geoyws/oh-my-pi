@@ -1,7 +1,8 @@
+import * as nodeFs from "node:fs";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { isEnoent } from "@oh-my-pi/pi-utils";
+import { isEnoent, logger } from "@oh-my-pi/pi-utils";
 import { LRUCache } from "@oh-my-pi/pi-utils/lru";
 import localDoc from "../prompts/internal-urls/local.md" with { type: "text" };
 import { AgentRegistry } from "../registry/agent-registry";
@@ -38,11 +39,57 @@ function safeSessionId(options: LocalProtocolOptions): string {
 	return safe && safe !== "." && safe !== ".." ? safe : "session";
 }
 
-function shortLocalRoot(options: LocalProtocolOptions): string {
-	// Derive the short root from the stable session id, never the artifact path,
-	// so `SessionManager.moveTo()` and the resume-after-move flow keep finding
-	// the same `local://` directory the session wrote pre-move.
-	return path.join(os.tmpdir(), "omp-local", safeSessionId(options));
+/**
+ * Private roots standing in for refused shared ones, keyed by the refused path.
+ * A session keeps its replacement for the life of the process, even if the
+ * shared path becomes usable, so its files never move out from under it.
+ */
+const replacementTempRoots = new Map<string, string>();
+
+/**
+ * Create `dir` as 0700 when missing and report whether it is a real directory
+ * owned by this user, tightening one an earlier version left open. False means
+ * another user (or a symlink) holds the name.
+ */
+function claimPrivateDir(dir: string): boolean {
+	let stat = nodeFs.lstatSync(dir, { throwIfNoEntry: false });
+	if (!stat) {
+		nodeFs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+		stat = nodeFs.lstatSync(dir);
+	}
+	if (!stat.isDirectory()) return false;
+	const uid = process.getuid?.();
+	// Windows has no uid or mode bits, and its temp dir is already per user.
+	if (uid === undefined) return true;
+	if (stat.uid !== uid) return false;
+	if ((stat.mode & 0o077) !== 0) nodeFs.chmodSync(dir, 0o700);
+	return true;
+}
+
+/**
+ * Session root under the OS temp dir, which other local users can write to.
+ * It is claimed here, before any caller gets the path, because most callers
+ * write through it directly and would create it with default modes.
+ */
+function tempLocalRoot(options: LocalProtocolOptions): string {
+	// Derive the root from the stable session id, never the artifact path, so
+	// `SessionManager.moveTo()` and the resume-after-move flow keep finding the
+	// same `local://` directory the session wrote pre-move.
+	const base = path.join(os.tmpdir(), "omp-local");
+	const root = path.join(base, safeSessionId(options));
+	const replacement = replacementTempRoots.get(root);
+	if (replacement !== undefined) {
+		if (claimPrivateDir(replacement)) return replacement;
+	} else if (claimPrivateDir(base) && claimPrivateDir(root)) {
+		return root;
+	}
+	const created = nodeFs.mkdtempSync(`${base}-`);
+	replacementTempRoots.set(root, created);
+	logger.warn("Shared local:// temp root is a symlink or owned by another user; using a private one", {
+		refused: root,
+		root: created,
+	});
+	return created;
 }
 
 const LOCAL_TEXT_SNIFF_BYTES = 8 * 1024;
@@ -236,18 +283,21 @@ function extractRelativePath(url: InternalUrl): string {
 	return decoded;
 }
 
-/** Resolve the session-scoped local:// root, shortening long Windows artifact paths before writes hit MAX_PATH. */
+/**
+ * Resolve the session-scoped local:// root, shortening long Windows artifact paths before writes hit MAX_PATH.
+ * A root under the OS temp dir is created private (0700) here; an artifacts root is only named.
+ */
 export function resolveLocalRoot(options: LocalProtocolOptions, platform: NodeJS.Platform = process.platform): string {
 	const artifactsDir = options.getArtifactsDir?.();
 	if (artifactsDir) {
 		const candidate = path.resolve(artifactsDir, "local");
 		if (platform === "win32" && candidate.length >= WINDOWS_LOCAL_ROOT_MAX_CHARS) {
-			return shortLocalRoot(options);
+			return tempLocalRoot(options);
 		}
 		return candidate;
 	}
 
-	return path.join(os.tmpdir(), "omp-local", safeSessionId(options));
+	return tempLocalRoot(options);
 }
 
 export interface LocalFileEntry {
@@ -417,8 +467,8 @@ async function resolveLocalTarget(url: InternalUrl, opts: LocalProtocolOptions):
 }
 
 /**
- * Locate a local:// URL without creating anything. With `create`, returns the
- * lexical path under the session root (writes land where `resolveLocalUrlToPath`
+ * Locate a local:// URL without creating the target; a root under the OS temp dir
+ * is still claimed ({@link resolveLocalRoot}). With `create`, returns the lexical path under the session root (writes land where `resolveLocalUrlToPath`
  * points) once creating it provably stays inside the root — the deepest existing
  * ancestor must realpath inside it and no entry may be a dangling symlink (the
  * root included; a merely missing root is created on write). Otherwise returns

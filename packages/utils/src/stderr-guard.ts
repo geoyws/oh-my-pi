@@ -107,9 +107,10 @@ export function suppressTerminalStderr(options?: SuppressTerminalStderrOptions):
 		const redirectPath = options?.redirectPath ?? redirectTarget ?? getLogPath();
 		// getLogsDir() only computes the path; the logger creates it lazily, so
 		// on a fresh profile ~/.omp/logs may not exist yet. Create it here so
-		// diagnostics land in the log instead of falling through to /dev/null.
-		fs.mkdirSync(path.dirname(redirectPath), { recursive: true });
-		redirectFd = fs.openSync(redirectPath, "a");
+		// diagnostics land in the log instead of falling through to /dev/null,
+		// with the logger's own private modes since this may be the creator.
+		fs.mkdirSync(path.dirname(redirectPath), { recursive: true, mode: 0o700 });
+		redirectFd = fs.openSync(redirectPath, "a", 0o600);
 		redirectTarget = redirectPath;
 	} catch {
 		try {
@@ -155,7 +156,7 @@ export function setStderrRedirectTarget(logPath: string): void {
 	if (!libc) return;
 	let redirectFd: number;
 	try {
-		redirectFd = fs.openSync(logPath, "a");
+		redirectFd = fs.openSync(logPath, "a", 0o600);
 	} catch {
 		return;
 	}

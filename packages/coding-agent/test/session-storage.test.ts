@@ -106,6 +106,36 @@ describe("FileSessionStorage writer", () => {
 		await fsp.rm(tempDir, { recursive: true, force: true });
 	});
 
+	it.skipIf(process.platform === "win32")("creates session files 0600 on every write path", async () => {
+		const mode = (file: string) => fs.statSync(file).mode & 0o777;
+		const at = (name: string) => path.join(tempDir, "nested", name);
+		const umask = process.umask(0);
+		try {
+			const writer = storage.openWriter(at("writer.jsonl"));
+			await writer.append("one\n");
+			expect(mode(at("writer.jsonl"))).toBe(0o600);
+
+			// A rewrite renames a staged file over the transcript, so the staged mode wins.
+			for (const [name, rewrite] of [
+				["text-sync", (file: string) => storage.writeTextSync(file, "x\n")],
+				["lines-sync", (file: string) => storage.writeLinesSync(file, ["x\n"])],
+				["text-atomic", (file: string) => storage.writeTextAtomic(file, "x\n")],
+				["lines-atomic", (file: string) => storage.writeLinesAtomic(file, ["x\n"])],
+			] as const) {
+				fs.writeFileSync(at(name), "old\n", { mode: 0o644 });
+				await rewrite(at(name));
+				expect([name, mode(at(name)), fs.readFileSync(at(name), "utf8")]).toEqual([name, 0o600, "x\n"]);
+			}
+
+			const fresh = path.join(tempDir, "fresh", "text.jsonl");
+			await storage.writeText(fresh, "x\n");
+			expect(mode(fresh)).toBe(0o600);
+			await writer.close();
+		} finally {
+			process.umask(umask);
+		}
+	});
+
 	it("makes each append visible on disk without awaiting a microtask", () => {
 		const sessionPath = path.join(tempDir, "immediate.jsonl");
 		const writer = storage.openWriter(sessionPath, { flags: "w" });

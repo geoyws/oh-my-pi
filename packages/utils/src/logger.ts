@@ -192,10 +192,10 @@ function schedulePruneStaleProcessLogs(dir: string): void {
 	immediate.unref();
 }
 
-/** Ensure a logs directory exists; return the resolved path. */
+/** Ensure a logs directory exists, created private to this user; return the resolved path. */
 function ensureDir(dir: string): string {
 	if (!fs.existsSync(dir)) {
-		fs.mkdirSync(dir, { recursive: true });
+		fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
 	}
 	return dir;
 }

@@ -21,6 +21,8 @@ import {
 
 /** Shared base flags for the held transcript descriptor; callers add `O_APPEND` or `O_TRUNC`. */
 const SESSION_WRITE_FLAGS = fs.constants.O_WRONLY | fs.constants.O_CREAT;
+/** Transcripts are private to this user, whatever the umask or the parent directory allows. */
+const SESSION_FILE_MODE = 0o600;
 const utf8Decoder = new TextDecoder("utf-8");
 
 /**
@@ -320,6 +322,7 @@ class FileSessionStorageWriter implements SessionStorageWriter {
 		this.#fd = fs.openSync(
 			fpath,
 			SESSION_WRITE_FLAGS | (flags === "w" ? fs.constants.O_TRUNC : fs.constants.O_APPEND),
+			SESSION_FILE_MODE,
 		);
 		// Register for cleanup if abandoned without close()
 		writerRegistry.register(this, this.#fd, this);
@@ -348,7 +351,7 @@ class FileSessionStorageWriter implements SessionStorageWriter {
 		const live = statPathByHandle(this.#fpath);
 		if (!live) return fs.fstatSync(this.#fd).size;
 		if (live.ino === held.ino && live.dev === held.dev) return Number(live.size);
-		const nextFd = fs.openSync(this.#fpath, SESSION_WRITE_FLAGS | fs.constants.O_APPEND);
+		const nextFd = fs.openSync(this.#fpath, SESSION_WRITE_FLAGS | fs.constants.O_APPEND, SESSION_FILE_MODE);
 		writerRegistry.unregister(this);
 		try {
 			fs.closeSync(this.#fd);
@@ -644,7 +647,7 @@ const LINE_STREAM_CHUNK = 1 << 20;
 
 /** Write `lines` to a new file at `target` in bounded chunks, never holding their full concatenation. */
 function writeLinesToFileSync(target: string, lines: readonly string[]): void {
-	const fd = fs.openSync(target, "w");
+	const fd = fs.openSync(target, "w", SESSION_FILE_MODE);
 	try {
 		let chunk = "";
 		for (const line of lines) {
@@ -664,6 +667,8 @@ function writeLinesToFileSync(target: string, lines: readonly string[]): void {
  * `target` must be a fresh path: a sink does not truncate an existing file.
  */
 async function writeLinesToFile(target: string, lines: readonly string[]): Promise<void> {
+	// The sink cannot set a creation mode, so create the file before opening it.
+	await fsp.writeFile(target, "", { mode: SESSION_FILE_MODE });
 	const sink = Bun.file(target).writer({ highWaterMark: LINE_STREAM_CHUNK });
 	try {
 		for (const line of lines) {
@@ -959,7 +964,7 @@ export class FileSessionStorage implements SessionStorage {
 	}
 
 	writeTextSync(fpath: string, content: string, options?: SessionStorageWriteOptions): void {
-		this.#publishSync(fpath, tempPath => fs.writeFileSync(tempPath, content), options);
+		this.#publishSync(fpath, tempPath => fs.writeFileSync(tempPath, content, { mode: SESSION_FILE_MODE }), options);
 	}
 
 	/**
@@ -1087,12 +1092,18 @@ export class FileSessionStorage implements SessionStorage {
 		}
 	}
 
-	async writeText(path: string, content: string): Promise<void> {
-		await Bun.write(path, content, { createPath: true });
+	async writeText(fpath: string, content: string): Promise<void> {
+		// Not Bun.write: it ignores `mode` when it has to create the parent directory.
+		await fsp.mkdir(path.dirname(fpath), { recursive: true });
+		await fsp.writeFile(fpath, content, { mode: SESSION_FILE_MODE });
 	}
 
 	async writeTextAtomic(fpath: string, content: string, options?: WriteTextAtomicOptions): Promise<void> {
-		await this.#publishAtomic(fpath, tempPath => fs.promises.writeFile(tempPath, content), options);
+		await this.#publishAtomic(
+			fpath,
+			tempPath => fsp.writeFile(tempPath, content, { mode: SESSION_FILE_MODE }),
+			options,
+		);
 	}
 
 	/**

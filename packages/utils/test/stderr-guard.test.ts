@@ -44,7 +44,7 @@ describe("stderr guard", () => {
 	it("suppresses fd-2 writes only while active and refuses non-terminal stderr without force", async () => {
 		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "stderr-guard-"));
 		tempDirs.push(dir);
-		const redirectPath = path.join(dir, "redirect.log");
+		const redirectPath = path.join(dir, "logs", "redirect.log");
 		const probePath = path.join(dir, "probe.ts");
 		fs.writeFileSync(
 			probePath,
@@ -96,6 +96,11 @@ describe("stderr guard", () => {
 			expect(report.secondSuppress).toBe(true);
 			expect(stderr).toBe("before\nafter\nstill-visible\n");
 			expect(fs.readFileSync(redirectPath, "utf8")).toBe("hidden\n");
+			// The guard may create the log before the logger does.
+			if (process.platform !== "win32") {
+				expect(fs.statSync(path.dirname(redirectPath)).mode & 0o777).toBe(0o700);
+				expect(fs.statSync(redirectPath).mode & 0o777).toBe(0o600);
+			}
 		} else {
 			// libc fd ops unavailable on this platform: the guard must stay
 			// inert and every write must reach the original stderr.

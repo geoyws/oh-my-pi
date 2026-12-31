@@ -273,6 +273,24 @@ describe("central logger transport lifecycle", () => {
 		expect(log.text).toBe(expectedLine(result.pid, "info", "mode-default", { mode: "default" }));
 	});
 
+	test.skipIf(process.platform === "win32")(
+		"creates the logs dir and its files readable by this user only",
+		async () => {
+			// The child inherits the umask; a permissive one must not widen the modes.
+			const umask = process.umask(0);
+			let result: ScenarioResult;
+			try {
+				result = await runScenario("default-file");
+			} finally {
+				process.umask(umask);
+			}
+			const logsDir = path.join(result.primaryDir, ".omp", "logs");
+			const [name] = await logFileNames(logsDir);
+			expect((await fs.stat(logsDir)).mode & 0o777).toBe(0o700);
+			expect((await fs.stat(path.join(logsDir, name))).mode & 0o777).toBe(0o600);
+		},
+	);
+
 	test("a test process writes its default-file records under the temp dir, never the real logs dir", async () => {
 		const result = await runScenario("default-file", { testRuntime: true });
 		expect(result.stderr).toBe("");

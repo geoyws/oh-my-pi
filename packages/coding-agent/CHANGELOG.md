@@ -28,6 +28,8 @@
 
 ### Fixed
 
+- Session files are now created readable only by your user (`0600`), whatever the umask or `--session-dir` permissions.
+- `local://` files of a session without an artifacts directory no longer land in a `/tmp/omp-local` directory another user created or symlinked: the root is created `0700`, and a foreign or symlinked one is refused in favor of a fresh private temp directory.
 - The browser tool's Chromium now keeps its process sandbox; `--no-sandbox` is passed only when OMP runs as root or in a container.
 - Switching sessions during `/vibe` exit no longer lets the old exit abort the new session's turn, stop its workers, overwrite its tools or report that Vibe was disabled there.
 - `/vibe <prompt>` no longer sends the prompt outside Vibe if a plan or goal blocks entry while the prompt is being checked.

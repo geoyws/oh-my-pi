@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -27,6 +27,7 @@ describe("LocalProtocolHandler", () => {
 	});
 
 	afterEach(() => {
+		vi.restoreAllMocks();
 		LocalProtocolHandler.resetOverrideForTests();
 		InternalUrlRouter.resetForTests();
 	});
@@ -111,6 +112,92 @@ describe("LocalProtocolHandler", () => {
 				path.join(os.tmpdir(), "omp-local", "session"),
 			);
 		}
+	});
+
+	describe.skipIf(process.platform === "win32")("shared temp root", () => {
+		const options = { getArtifactsDir: () => null, getSessionId: () => "shared" };
+		const mode = async (target: string) => (await fs.lstat(target)).mode & 0o777;
+
+		/** Run `fn` with `os.tmpdir()` on a fresh directory standing in for a shared /tmp. */
+		async function withSharedTmp(fn: (tmp: string) => Promise<void>): Promise<void> {
+			await withTempDir(async tmp => {
+				const tmpdir = vi.spyOn(os, "tmpdir").mockReturnValue(tmp);
+				try {
+					await fn(tmp);
+				} finally {
+					// Restored here, not only in afterEach: a test may call this twice.
+					tmpdir.mockRestore();
+				}
+			});
+		}
+
+		/** `root` is a private stand-in beside the refused shared root, and stays the session's root. */
+		async function expectReplacement(root: string, tmp: string): Promise<void> {
+			expect(path.dirname(root)).toBe(tmp);
+			expect(path.basename(root)).toStartWith("omp-local-");
+			expect(await mode(root)).toBe(0o700);
+			expect(resolveLocalRoot(options)).toBe(root);
+		}
+
+		it("creates the root 0700 and tightens one left open", async () => {
+			await withSharedTmp(async tmp => {
+				const base = path.join(tmp, "omp-local");
+				const root = path.join(base, "shared");
+				expect(resolveLocalRoot(options)).toBe(root);
+				expect([await mode(base), await mode(root)]).toEqual([0o700, 0o700]);
+
+				await fs.chmod(base, 0o755);
+				await fs.chmod(root, 0o777);
+				expect(resolveLocalRoot(options)).toBe(root);
+				expect([await mode(base), await mode(root)]).toEqual([0o700, 0o700]);
+			});
+		});
+
+		it("refuses a root owned by another user", async () => {
+			await withSharedTmp(async tmp => {
+				const planted = path.join(tmp, "omp-local", "shared");
+				await fs.mkdir(planted, { recursive: true });
+				// Only root can chown, so present this process as a different user instead.
+				const uid = process.getuid?.() ?? 0;
+				const getuid = vi.spyOn(process, "getuid").mockReturnValue(uid + 1);
+				const root = resolveLocalRoot(options);
+				getuid.mockRestore();
+				await expectReplacement(root, tmp);
+
+				const target = resolveLocalUrlToPath("local://memo.txt", options);
+				await Bun.write(target, "private");
+				expect(
+					(await InternalUrlRouter.instance().resolve("local://memo.txt", { localProtocolOptions: options }))
+						.content,
+				).toBe("private");
+				expect(await fs.readdir(planted)).toEqual([]);
+			});
+		});
+
+		it("refuses a symlinked base or session root", async () => {
+			for (const link of ["omp-local", path.join("omp-local", "shared")]) {
+				await withSharedTmp(async tmp => {
+					const outside = path.join(tmp, "outside");
+					await fs.mkdir(outside);
+					await fs.mkdir(path.dirname(path.join(tmp, link)), { recursive: true });
+					await fs.symlink(outside, path.join(tmp, link));
+					await expectReplacement(resolveLocalRoot(options), tmp);
+					expect(await fs.readdir(outside)).toEqual([]);
+				});
+			}
+		});
+
+		it("replaces a private root whose name was taken over", async () => {
+			await withSharedTmp(async tmp => {
+				await fs.symlink(tmp, path.join(tmp, "omp-local"));
+				const first = resolveLocalRoot(options);
+				await fs.rmdir(first);
+				await fs.symlink(tmp, first);
+				const second = resolveLocalRoot(options);
+				expect(second).not.toBe(first);
+				await expectReplacement(second, tmp);
+			});
+		});
 	});
 
 	it("uses a stable short temp root for long Windows artifact paths", async () => {
