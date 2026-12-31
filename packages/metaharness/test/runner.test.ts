@@ -2,10 +2,13 @@ import { describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { startAuthGateway } from "@oh-my-pi/pi-ai/auth-gateway";
+import { AuthStorage } from "@oh-my-pi/pi-ai/auth-storage";
 import {
 	buildHarborEnv,
 	buildResumeArgs,
 	collectForwardEnv,
+	gatewayWarning,
 	parseArgs,
 	readTrials,
 	resolveResumeConfig,
@@ -128,6 +131,38 @@ describe("environment backends", () => {
 		expect(() => parseArgs(["--model", "anthropic/claude-opus-4-8", "--environment", "podman"])).toThrow(
 			/--environment must be/,
 		);
+	});
+});
+
+describe("gateway health probe", () => {
+	it("warns when containers' host name is refused, though loopback itself answers", async () => {
+		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mh-gateway-"));
+		const storage = await AuthStorage.create(path.join(dir, "auth.db"));
+		const boot = (bearerTokens: string[]) =>
+			startAuthGateway({
+				bind: "127.0.0.1:0",
+				bearerTokens,
+				storage,
+				resolveModel: () => undefined,
+				listModels: () => [],
+				version: "test",
+			});
+		const open = boot([]);
+		const guarded = boot(["metaharness-probe"]);
+		try {
+			expect(await gatewayWarning(`http://host.docker.internal:${open.port}`)).toContain("--gateway-token");
+			expect(await gatewayWarning(`http://192.168.64.1:${open.port}/`)).toBeNull();
+			expect(await gatewayWarning(`http://host.docker.internal:${guarded.port}`)).toBeNull();
+		} finally {
+			await open.close();
+			await guarded.close();
+			storage.close();
+			fs.rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	it("warns instead of throwing when the gateway URL is unusable", async () => {
+		expect(await gatewayWarning("not a url")).toContain("health check failed");
 	});
 });
 

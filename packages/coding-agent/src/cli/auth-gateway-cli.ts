@@ -464,7 +464,9 @@ async function runServe(flags: AuthGatewayCommandArgs["flags"]): Promise<void> {
 	if (gatewayToken) {
 		process.stdout.write(`bearer token: ${getTokenFilePath()} (chmod 0600)\n`);
 	} else {
-		process.stdout.write(`auth: disabled (--no-auth) — any non-browser client can call this gateway\n`);
+		process.stdout.write(
+			`auth: disabled (--no-auth) — any local program can call this gateway; requests from web pages, or to a host name other than localhost, are refused\n`,
+		);
 	}
 	if (clientsPath !== undefined && clients !== undefined) {
 		process.stdout.write(

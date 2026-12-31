@@ -1317,13 +1317,26 @@ function writeModelsYaml(benchDir: string, cfg: Config): string {
 	return file;
 }
 
-function gatewayHealthOk(url: string): boolean {
+/**
+ * Probes the gateway over loopback with the Host header a container sends, so a
+ * `--no-auth` gateway that refuses host names fails here as it will in the run.
+ * Returns the warning to print, or null when the gateway answers.
+ */
+export async function gatewayWarning(url: string): Promise<string | null> {
 	const hostUrl = url
 		.replace("host.docker.internal", "127.0.0.1")
 		.replace(VMNET_HOST_IP, "127.0.0.1")
 		.replace(/\/+$/, "");
-	const r = spawnSync("curl", ["-s", "--max-time", "4", `${hostUrl}/healthz`], { encoding: "utf8" });
-	return r.status === 0 && (r.stdout ?? "").includes('"ok":true');
+	try {
+		const response = await fetch(`${hostUrl}/healthz`, {
+			headers: { Host: new URL(url).host },
+			signal: AbortSignal.timeout(4000),
+		});
+		if (response.ok && (await response.text()).includes('"ok":true')) return null;
+	} catch {
+		// Unreachable, timed out or not a URL: the same warning covers all three.
+	}
+	return `warning: gateway ${url} health check failed (continuing). Is the pm2 'omp-auth-gateway' running? A --no-auth gateway refuses host names: run it with auth and pass --gateway-token "$(omp auth-gateway token)", or use an IP-address --gateway-url.\n`;
 }
 
 /**
@@ -1659,13 +1672,8 @@ async function runBenchmark(cfg: Config): Promise<BenchmarkRun> {
 	let modelsYaml = "";
 	if (cfg.agent === "omp" && cfg.gateway) {
 		modelsYaml = writeModelsYaml(benchDir, cfg);
-		if (!gatewayHealthOk(cfg.gatewayUrl)) {
-			process.stderr.write(
-				yellow(
-					`warning: gateway ${cfg.gatewayUrl} health check failed (continuing). Is the pm2 'omp-auth-gateway' running?\n`,
-				),
-			);
-		}
+		const warning = await gatewayWarning(cfg.gatewayUrl);
+		if (warning) process.stderr.write(yellow(warning));
 	}
 	const composeOverlayPath = cfg.envType === "docker" ? writeComposeOverlay(benchDir, cfg, source) : null;
 	const mountsJson = cfg.envType === "docker" ? null : buildMountsJson(source);
