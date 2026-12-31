@@ -196,6 +196,15 @@ describe("LspMuxServer", () => {
 		return { client, connected };
 	}
 
+	// Real socket teardown: the mux exposes no detach event, so poll the condition; fake timers cannot drive it.
+	async function waitForNoSessions(): Promise<void> {
+		const deadline = Date.now() + 5_000;
+		while (server.sessionCount > 0) {
+			if (Date.now() > deadline) throw new Error("Timed out waiting for the mux to drop its sessions");
+			await Bun.sleep(1);
+		}
+	}
+
 	it("disconnects a malformed link without terminating other sessions", async () => {
 		const healthy = await link();
 		await initialize(healthy.client);
@@ -284,9 +293,9 @@ describe("LspMuxServer", () => {
 		const added = { uri: "file:///other-checkout", name: "other-checkout" };
 		first.client.notify("workspace/didChangeWorkspaceFolders", { event: { added: [added], removed: [] } });
 		expect((await state(first.client)).workspaceFolders).toEqual([added.uri]);
-		const firstClosed = first.client.waitForClose();
 		first.client.destroy();
-		await firstClosed;
+		// The client's own close event precedes the mux seeing the disconnect; only the latter frees the server.
+		await waitForNoSessions();
 
 		const second = await link();
 		expect(second.connected.spawned).toBe(false);
