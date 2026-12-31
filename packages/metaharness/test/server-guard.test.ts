@@ -13,6 +13,7 @@ let root: string;
 let jobsDir: string;
 let manager: ManagerServer;
 let port: number;
+let hostname: string | undefined;
 
 beforeEach(() => {
 	root = fs.mkdtempSync(path.join(os.tmpdir(), "metaharness-guard-"));
@@ -22,6 +23,7 @@ beforeEach(() => {
 	const server = manager.start(0);
 	if (server.port === undefined) throw new Error("server has no TCP port");
 	port = server.port;
+	hostname = server.hostname;
 });
 
 afterEach(async () => {
@@ -37,7 +39,9 @@ const JSON_TYPE = { "content-type": "application/json" };
 
 describe("ManagerServer request guard", () => {
 	it("is unreachable through any address but 127.0.0.1", async () => {
-		// An all-interfaces bind answers on every loopback address, 127.0.0.2 included.
+		// macOS leaves 127.0.0.2 unassigned, so the bound name is what proves the bind there.
+		expect(hostname).toBe("127.0.0.1");
+		// On Linux an all-interfaces bind answers on every loopback address, 127.0.0.2 included.
 		const other = fetch(`http://127.0.0.2:${port}/api/runs`, { signal: AbortSignal.timeout(2000) });
 		await expect(other.then(res => res.status)).rejects.toThrow();
 		expect((await fetch(`http://127.0.0.1:${port}/api/runs`)).status).toBe(200);
