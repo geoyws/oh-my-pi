@@ -464,7 +464,15 @@ describe("InteractiveMode constructed surface (C3)", () => {
 
 	describe("rebuilding the transcript", () => {
 		const toolResult = (toolCallId: string, details?: unknown) =>
-			({ role: "toolResult", toolCallId, toolName: "read", content: [], isError: false, details, timestamp: 1 }) as never;
+			({
+				role: "toolResult",
+				toolCallId,
+				toolName: "read",
+				content: [],
+				isError: false,
+				details,
+				timestamp: 1,
+			}) as never;
 
 		it("keeps in-flight rows across a streaming rebuild, handing settled results to the replay", async () => {
 			const m = await initialized();
@@ -481,7 +489,8 @@ describe("InteractiveMode constructed surface (C3)", () => {
 				"stale",
 			].map(row);
 			m.chatContainer.clear();
-			for (const child of [stale, done, streaming, background, segment, shared, reply, live]) m.chatContainer.addChild(child);
+			for (const child of [stale, done, streaming, background, segment, shared, reply, live])
+				m.chatContainer.addChild(child);
 			m.streamingComponent = streaming as never;
 			vi.spyOn(EventController.prototype, "liveAssistantSegments").mockReturnValue([segment, offscreen] as never);
 			vi.spyOn(EventController.prototype, "liveToolReplies").mockReturnValue([reply] as never);
@@ -539,14 +548,19 @@ describe("InteractiveMode constructed surface (C3)", () => {
 			vi.spyOn(m.session, "buildTranscriptSessionContext").mockReturnValue({ messages: [] } as never);
 			const render = vi.spyOn(m, "renderSessionContext").mockImplementation(() => {});
 			m.rebuildChatFromMessages();
-			expect(render).toHaveBeenCalledWith({ messages: [] }, { reuseSettledComponents: undefined, preservedLiveToolCallIds: new Set() });
+			expect(render).toHaveBeenCalledWith(
+				{ messages: [] },
+				{ reuseSettledComponents: undefined, preservedLiveToolCallIds: new Set() },
+			);
 			expect(m.chatContainer.children).toEqual([]);
 		});
 
 		it("replays the optimistic user row only for a live, uncancelled user submission", async () => {
 			const m = await initialized();
 			const userRows = () =>
-				m.chatContainer.children.filter(child => Bun.stripANSI(child.render(80).join("\n")).includes("pending ask"));
+				m.chatContainer.children.filter(child =>
+					Bun.stripANSI(child.render(80).join("\n")).includes("pending ask"),
+				);
 			const pending = m.startPendingSubmission({ text: "pending ask" });
 			m.rebuildChatFromMessages();
 			expect(userRows()).toHaveLength(1);
@@ -578,13 +592,12 @@ describe("InteractiveMode constructed surface (C3)", () => {
 			const sessions: ObservableSession[] = [];
 			const listeners: Array<(kind: string) => void> = [];
 			const original = SessionObserverRegistry.prototype.onChange;
-			vi.spyOn(SessionObserverRegistry.prototype, "onChange").mockImplementation(function (
-				this: SessionObserverRegistry,
-				listener,
-			) {
-				listeners.push(listener as never);
-				return original.call(this, listener);
-			});
+			vi.spyOn(SessionObserverRegistry.prototype, "onChange").mockImplementation(
+				function (this: SessionObserverRegistry, listener) {
+					listeners.push(listener as never);
+					return original.call(this, listener);
+				},
+			);
 			vi.spyOn(SessionObserverRegistry.prototype, "getSessions").mockImplementation(() => sessions);
 			return { sessions, notify: kind => listeners.at(-1)?.(kind) };
 		}
@@ -625,7 +638,13 @@ describe("InteractiveMode constructed surface (C3)", () => {
 			expect(append).not.toHaveBeenCalled();
 			// a failed subagent never completes its todo; a completed one does, even blocked
 			sessions.push(
-				subagent({ id: "D", status: "completed", description: "", progress: { description: " " } as never, label: "ship docs" }),
+				subagent({
+					id: "D",
+					status: "completed",
+					description: "",
+					progress: { description: " " } as never,
+					label: "ship docs",
+				}),
 				subagent({ id: "E", status: "completed" }),
 			);
 			notify("lifecycle");
@@ -668,7 +687,10 @@ describe("InteractiveMode constructed surface (C3)", () => {
 			vi.advanceTimersByTime(0);
 			await m.session.settleInFlightMessagePersistence();
 			await m.session.sessionManager.flush();
-			expect(append).toHaveBeenCalledWith(TODO_HUD_STATE_CUSTOM_TYPE, expect.objectContaining({ visibility: "dismissed" }));
+			expect(append).toHaveBeenCalledWith(
+				TODO_HUD_STATE_CUSTOM_TYPE,
+				expect.objectContaining({ visibility: "dismissed" }),
+			);
 			expect(todoText(m)).toBe("");
 		});
 
@@ -683,7 +705,10 @@ describe("InteractiveMode constructed surface (C3)", () => {
 			m.todoPhases = m.session.getTodoPhases();
 			const append = vi.spyOn(m.session.sessionManager, "appendCustomEntry");
 			m.setTodoExpanded(true);
-			expect(append).toHaveBeenCalledWith(TODO_HUD_STATE_CUSTOM_TYPE, expect.objectContaining({ visibility: "revealed" }));
+			expect(append).toHaveBeenCalledWith(
+				TODO_HUD_STATE_CUSTOM_TYPE,
+				expect.objectContaining({ visibility: "revealed" }),
+			);
 		});
 
 		it("keeps the HUD when auto-clear finds no snapshot, when the plan changes mid-flush, and logs a failed dismissal", async () => {
@@ -891,21 +916,20 @@ describe("InteractiveMode constructed surface (C3)", () => {
 			vi.spyOn(m.session, "getPlanReferencePath").mockReturnValue("notes/ref-plan.md");
 			await m.handlePlanModeCommand();
 			expect(m.planModePlanFilePath).toBe("notes/ref-plan.md");
-			const sessionId = `c3-${process.pid}-${Date.now()}`;
-			const root = path.join(os.tmpdir(), "omp-local", sessionId);
+			// The fallback root is shared by every process of this user, so keep it out of the real temp dir.
+			const tmp = m.sessionManager.getCwd();
+			vi.spyOn(os, "tmpdir").mockReturnValue(tmp);
+			const sessionId = "c3-plan-session";
+			const root = path.join(tmp, "omp-local", sessionId);
 			fs.mkdirSync(root, { recursive: true });
-			try {
-				fs.writeFileSync(path.join(root, "a-plan.md"), "# A plan\n\nDo it.\n");
-				vi.spyOn(m.sessionManager, "getArtifactsDir").mockReturnValue(null as never);
-				vi.spyOn(m.sessionManager, "getSessionId").mockReturnValue(sessionId);
-				const approval = vi.spyOn(m, "handlePlanApproval").mockImplementation(async (_details, options) => {
-					options?.onOpened?.();
-				});
-				expect(await m.openPlanReview({ fromExtension: true })).toBe(true);
-				expect(approval.mock.calls[0]![0]).toMatchObject({ planFilePath: "local://a-plan.md" });
-			} finally {
-				fs.rmSync(root, { recursive: true, force: true });
-			}
+			fs.writeFileSync(path.join(root, "a-plan.md"), "# A plan\n\nDo it.\n");
+			vi.spyOn(m.sessionManager, "getArtifactsDir").mockReturnValue(null as never);
+			vi.spyOn(m.sessionManager, "getSessionId").mockReturnValue(sessionId);
+			const approval = vi.spyOn(m, "handlePlanApproval").mockImplementation(async (_details, options) => {
+				options?.onOpened?.();
+			});
+			expect(await m.openPlanReview({ fromExtension: true })).toBe(true);
+			expect(approval.mock.calls[0]![0]).toMatchObject({ planFilePath: "local://a-plan.md" });
 		});
 
 		it("falls back to local://PLAN.md without a session plan reference", async () => {
@@ -918,13 +942,12 @@ describe("InteractiveMode constructed surface (C3)", () => {
 		it("resolves the vibe parent's active model, or none without one", async () => {
 			let parent: { getActiveModelString(): string | undefined } | undefined;
 			const ownerScope = VibeSessionRegistry.prototype.ownerScope;
-			vi.spyOn(VibeSessionRegistry.prototype, "ownerScope").mockImplementation(function (
-				this: VibeSessionRegistry,
-				session,
-			) {
-				parent = session as never;
-				return ownerScope.call(this, session);
-			});
+			vi.spyOn(VibeSessionRegistry.prototype, "ownerScope").mockImplementation(
+				function (this: VibeSessionRegistry, session) {
+					parent = session as never;
+					return ownerScope.call(this, session);
+				},
+			);
 			const m = await initialized();
 			expect(parent).toBeDefined();
 			expect(parent!.getActiveModelString()).toBe(`${m.session.model!.provider}/${m.session.model!.id}`);
@@ -1165,7 +1188,8 @@ describe("InteractiveMode constructed surface (C3)", () => {
 			const writeStatus = vi.fn();
 			vi.spyOn(composerCache, "sharedComposerCache").mockReturnValue({ writeStatus } as never);
 			const m = createMode(undefined, {
-				beforeMode: session => Object.defineProperty(session, "model", { configurable: true, get: () => undefined }),
+				beforeMode: session =>
+					Object.defineProperty(session, "model", { configurable: true, get: () => undefined }),
 			});
 			vi.spyOn(m.sessionManager, "getSessionFile").mockReturnValue("/tmp/c3-session.jsonl");
 			// a default role that resolves to nothing falls back to the launch model (none here)
@@ -1278,7 +1302,10 @@ describe("InteractiveMode constructed surface (C3)", () => {
 			expect(entered).toMatchObject({ ok: true, changed: true });
 			expect(m.vibeModeEnabled).toBe(true);
 			expect(m.session.getActiveToolNames()).toContain("vibe_spawn");
-			expect(await m.sessionModes.set({ mode: "vibe", action: "enter" })).toMatchObject({ ok: true, changed: false });
+			expect(await m.sessionModes.set({ mode: "vibe", action: "enter" })).toMatchObject({
+				ok: true,
+				changed: false,
+			});
 			const exited = await m.sessionModes.set({ mode: "vibe", action: "exit" });
 			expect(exited).toMatchObject({ ok: true, changed: true });
 			expect(m.vibeModeEnabled).toBe(false);
@@ -1494,7 +1521,9 @@ describe("InteractiveMode constructed surface (C3)", () => {
 
 		it("shows or hides images on every tool block and reply", async () => {
 			const m = await initialized(readTurn());
-			const tool = m.chatContainer.children.find(child => child instanceof ToolExecutionComponent) as ToolExecutionComponent;
+			const tool = m.chatContainer.children.find(
+				child => child instanceof ToolExecutionComponent,
+			) as ToolExecutionComponent;
 			const reply = m.chatContainer.children.find(
 				child => child instanceof AssistantMessageComponent,
 			) as AssistantMessageComponent;

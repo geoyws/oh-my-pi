@@ -406,29 +406,41 @@ describe("prefix-bound tool roster changes", () => {
 			expect(providerText(resumed.contexts[0])).toContain("Now available: bash.");
 		});
 
-		/** Kept out of the test body so no strong local binding outlives the capture. */
-		function weakRefToRestoredReply(session: AgentSession): WeakRef<object> {
-			const reply = session.agent.state.messages.findLast(message => message.role === "assistant");
-			if (!reply) throw new Error("resumed session restored no reply");
-			return new WeakRef(reply);
+		interface DisposedSession {
+			session: AgentSession;
+			reply: WeakRef<object>;
+		}
+
+		/** Kept out of the test body so no strong local binding to the reply outlives the capture. */
+		async function disposeBeforeFirstRequest(): Promise<DisposedSession> {
+			const transcript = await liveTranscript();
+			const { session } = newSession(createPrefixBindingModel(), { sessionManager: transcript.sessionManager });
+			const restored = session.agent.state.messages.findLast(message => message.role === "assistant");
+			if (!restored) throw new Error("resumed session restored no reply");
+			const reply = new WeakRef<object>(restored);
+			for (const live of sessions.splice(0)) await live.dispose();
+			await session.dispose();
+			return { session, reply };
 		}
 
 		it("releases the restored reply when disposed before its first request", async () => {
-			const transcript = await liveTranscript();
-			const resumed = newSession(createPrefixBindingModel(), { sessionManager: transcript.sessionManager });
-			const reply = weakRefToRestoredReply(resumed.session);
-			for (const session of sessions.splice(0)) await session.dispose();
+			// Bun's conservative stack scan can pin a dropped object in a stale native stack slot, so tolerate one
+			// survivor. Sessions that kept their replies would pin every one of them.
+			const disposed: DisposedSession[] = [];
+			for (let i = 0; i < 8; i++) disposed.push(await disposeBeforeFirstRequest());
 
-			await resumed.session.dispose();
-
+			let retained = disposed.length;
 			// A WeakRef target stays alive until the current task ends; yield a task between collections.
-			for (let attempt = 0; attempt < 5 && reply.deref() !== undefined; attempt++) {
+			for (let attempt = 0; attempt < 5 && retained > 1; attempt++) {
 				const nextTask = Promise.withResolvers<void>();
 				setImmediate(nextTask.resolve);
 				await nextTask.promise;
 				Bun.gc(true);
+				retained = disposed.filter(({ reply }) => reply.deref() !== undefined).length;
 			}
-			expect(reply.deref()).toBeUndefined();
+			expect(retained).toBeLessThanOrEqual(1);
+			// The disposed sessions are still held here; only their conversations were released.
+			for (const { session } of disposed) expect(session.agent.state.messages).toEqual([]);
 		});
 	});
 

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { Loader, Text, visibleWidth } from "@oh-my-pi/pi-tui";
@@ -337,16 +338,13 @@ describe("InteractiveMode constructed surface (C1)", () => {
 			const m = createMode();
 			const manager = m.session.sessionManager;
 			vi.spyOn(manager, "getArtifactsDir").mockReturnValue(null);
+			// Resolving the fallback root creates it, so keep it out of the real temp dir.
+			vi.spyOn(os, "tmpdir").mockReturnValue(manager.getCwd());
 			const root = resolveLocalRoot({ getSessionId: () => manager.getSessionId() });
-			expect(root).toContain(manager.getSessionId());
-			fs.mkdirSync(root, { recursive: true });
-			try {
-				fs.writeFileSync(path.join(root, "scratch.md"), "scratch\n");
-				const targets = await m.resolveAssistantMessageLinkHrefs(["local://scratch.md"]);
-				expect(targets.get("local://scratch.md")).toEndWith(`/${path.basename(root)}/scratch.md`);
-			} finally {
-				fs.rmSync(root, { recursive: true, force: true });
-			}
+			expect(root).toBe(path.join(manager.getCwd(), "omp-local", manager.getSessionId()));
+			fs.writeFileSync(path.join(root, "scratch.md"), "scratch\n");
+			const targets = await m.resolveAssistantMessageLinkHrefs(["local://scratch.md"]);
+			expect(targets.get("local://scratch.md")).toEndWith(`/${path.basename(root)}/scratch.md`);
 		});
 
 		it("hands parent focus and pending-focus invalidation to the focus controller, leaving an unfocused view as is", async () => {
