@@ -1,5 +1,5 @@
 /**
- * Check for and install updates.
+ * Update installed plugins; omp itself refuses to self-update in this fork build.
  */
 
 import { Command, Flags } from "@oh-my-pi/pi-utils/cli";
@@ -12,14 +12,18 @@ import { initTheme } from "@oh-my-pi/pi-tui/theme";
 export default class Update extends Command {
 	static description = commandHelp.description;
 	static flags = {
-		force: Flags.boolean({ char: "f", description: "Force update", default: false }),
-		check: Flags.boolean({ char: "c", description: "Check for updates without installing", default: false }),
+		force: Flags.boolean({ char: "f", description: "Refused: self-update is disabled", default: false }),
+		check: Flags.boolean({
+			char: "c",
+			description: "With --plugins, list outdated plugins without updating",
+			default: false,
+		}),
 		plugins: Flags.boolean({ char: "l", description: "Update installed plugins", default: false }),
-		canary: Flags.boolean({ description: "Switch to the canary channel and update", default: false }),
-		stable: Flags.boolean({ description: "Switch back to the stable channel", default: false }),
+		canary: Flags.boolean({ description: "Refused: self-update is disabled", default: false }),
+		stable: Flags.boolean({ description: "Refused: self-update is disabled", default: false }),
 	};
 
-	static examples = ["omp update", "omp update --check", "omp update --canary"];
+	static examples = ["omp update --plugins", "omp update --plugins --check"];
 
 	async run(): Promise<void> {
 		const { flags } = await this.parse(Update);

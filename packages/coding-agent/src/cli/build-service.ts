@@ -1,9 +1,9 @@
 /**
  * Client for Stencil's build service, the source of omp's standalone binaries.
  *
- * `omp update` on a standalone binary install, the binary takeover of a
- * package-manager install, and the startup update check of a compiled binary
- * all ask the service which build to install ({@link fetchBuild}):
+ * The startup update check of a compiled binary (`startup.checkUpdate`, off by
+ * default) asks the service for the newest build ({@link fetchBuild}). `omp
+ * update` refuses in this fork build and never asks it:
  *
  * - `GET {origin}/api/products/omp/latest/{target}?channel=stable|canary` for
  *   the newest build on a channel;

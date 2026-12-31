@@ -563,9 +563,13 @@ describe("update-cli package manager commands", () => {
 	it.skipIf(!miseBinary)("overrides per-tool release age during actual mise upgrade resolution", async () => {
 		if (!miseBinary) throw new Error("mise binary unavailable");
 		const root = await makeTempDir();
+		// mise 2026.9 ignores releases without assets.
+		const assets = [
+			{ name: "omp-linux-x64", url: "http://127.0.0.1/omp", browser_download_url: "http://127.0.0.1/omp" },
+		];
 		const releases = [
-			{ tag_name: "v2.0.0", draft: false, prerelease: false, created_at: "2026-09-09T00:00:00Z", assets: [] },
-			{ tag_name: "v1.0.0", draft: false, prerelease: false, created_at: "2020-01-01T00:00:00Z", assets: [] },
+			{ tag_name: "v2.0.0", draft: false, prerelease: false, created_at: "2026-09-09T00:00:00Z", assets },
+			{ tag_name: "v1.0.0", draft: false, prerelease: false, created_at: "2020-01-01T00:00:00Z", assets },
 		];
 		const server = Bun.serve({
 			hostname: "127.0.0.1",

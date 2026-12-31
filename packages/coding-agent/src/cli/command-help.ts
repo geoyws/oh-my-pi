@@ -174,7 +174,9 @@ export const trustHelp = {
 	description: "Review and approve a project's MCP servers, extensions and provider-routing .env",
 } satisfies CommandMetadata;
 
-export const updateHelp = { description: "Check for and install updates" } satisfies CommandMetadata;
+export const updateHelp = {
+	description: "Update installed plugins with -l (self-update is disabled in this fork build)",
+} satisfies CommandMetadata;
 
 export const usageHelp = {
 	description: "Show provider usage limits for every authenticated account",
