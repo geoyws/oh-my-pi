@@ -70,6 +70,8 @@ await tab.close();
 
 Reopening with init scripts, a download directory, a user-agent override, or `ignore_https_errors: true` recycles an existing tab so those worker-init options can take effect.
 
+Chromium that OMP launches in headless or headed mode keeps its own process sandbox. OMP adds `--no-sandbox` and `--disable-setuid-sandbox` only when it runs as root (uid 0) or in a container (`/.dockerenv` exists or the `container` environment variable is set).
+
 ### Direct tab helpers
 
 Direct helpers cross the host bridge and return real structured values. The complete option types are in `browser/declarations.d.ts`.

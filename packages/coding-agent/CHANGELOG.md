@@ -28,6 +28,7 @@
 
 ### Fixed
 
+- The browser tool's Chromium now keeps its process sandbox; `--no-sandbox` is passed only when OMP runs as root or in a container.
 - Switching sessions during `/vibe` exit no longer lets the old exit abort the new session's turn, stop its workers, overwrite its tools or report that Vibe was disabled there.
 - `/vibe <prompt>` no longer sends the prompt outside Vibe if a plan or goal blocks entry while the prompt is being checked.
 - Python eval cells now see the names listed in `subprocess.envPassthrough`, as bash tool shells already did. The Python kernel's own environment filter dropped them, so a workflow variable such as `WF_EV` reached a step that used bash but not one that used Python eval.

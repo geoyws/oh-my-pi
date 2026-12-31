@@ -653,16 +653,20 @@ export interface LaunchHeadlessResult {
 
 /**
  * Base Chromium argv shared by process-local puppeteer launches and the
- * broker-owned shared browser: sandbox/stealth flags, window size, and
+ * broker-owned shared browser: sandbox opt-out (root/container only), stealth flags, window size, and
  * PUPPETEER_PROXY* env-derived proxy flags.
  */
 export function buildHeadlessLaunchArgs(
 	viewport: { width: number; height: number },
 	features: HeadlessLaunchFeatures = {},
 ): string[] {
+	// Chromium refuses to start its sandbox as root, and containers usually deny the
+	// namespaces it needs. Everywhere else the sandbox stays on: these browsers load
+	// untrusted pages, and it is what keeps a renderer exploit off the host.
+	const sandboxUnavailable =
+		process.getuid?.() === 0 || Boolean(process.env.container) || fs.existsSync("/.dockerenv");
 	const launchArgs = [
-		"--no-sandbox",
-		"--disable-setuid-sandbox",
+		...(sandboxUnavailable ? ["--no-sandbox", "--disable-setuid-sandbox"] : []),
 		DISABLE_AUTOMATION_CONTROLLED_ARG,
 		"--hide-scrollbars",
 		"--enable-features=WebMCPTesting,DevToolsWebMCPSupport",

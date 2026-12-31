@@ -1,9 +1,10 @@
-import { describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import {
+	buildHeadlessLaunchArgs,
 	chromiumExecutableProbeForTest,
 	resolveSharedBrowserLaunchSpec,
 	stealthIgnoreDefaultArgs,
@@ -64,6 +65,38 @@ describe("browser launch stealth defaults", () => {
 
 			expect(ignoreDefaultArgs).toContain(AUTOMATION_FLAG);
 		}
+	});
+});
+
+describe("Chromium sandbox launch flags", () => {
+	const SANDBOX_OPT_OUTS = ["--no-sandbox", "--disable-setuid-sandbox"];
+	const inheritedContainer = process.env.container;
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+		if (inheritedContainer === undefined) delete process.env.container;
+		else process.env.container = inheritedContainer;
+	});
+
+	function sandboxOptOuts(host: { uid: number; container?: string; dockerenv?: boolean }): string[] {
+		vi.spyOn(process, "getuid").mockReturnValue(host.uid);
+		vi.spyOn(fs, "existsSync").mockImplementation(file => file === "/.dockerenv" && host.dockerenv === true);
+		if (host.container === undefined) delete process.env.container;
+		else process.env.container = host.container;
+		return buildHeadlessLaunchArgs({ width: 800, height: 600 }).filter(arg => SANDBOX_OPT_OUTS.includes(arg));
+	}
+
+	it("keeps the sandbox for a non-root user outside a container", () => {
+		expect(sandboxOptOuts({ uid: 1000 })).toEqual([]);
+	});
+
+	it("disables the sandbox for root", () => {
+		expect(sandboxOptOuts({ uid: 0 })).toEqual(SANDBOX_OPT_OUTS);
+	});
+
+	it("disables the sandbox for a non-root user in a container", () => {
+		expect(sandboxOptOuts({ uid: 1000, container: "podman" })).toEqual(SANDBOX_OPT_OUTS);
+		expect(sandboxOptOuts({ uid: 1000, dockerenv: true })).toEqual(SANDBOX_OPT_OUTS);
 	});
 });
 

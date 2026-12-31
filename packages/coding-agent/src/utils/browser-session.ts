@@ -38,7 +38,7 @@ export async function captureBrowserSession(
 		userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-sso-profile-"));
 		lifetime.throwIfAborted();
 		// Do not race launch: retain ownership even if cancellation happens before it resolves.
-		// Unlike general browser tooling, authentication keeps sandbox and TLS checks enabled.
+		// Unlike general browser tooling, authentication never drops the sandbox (not even as root) or TLS checks.
 		// Automation mode must stay off: Google sign-in rejects automation-controlled browsers.
 		browser = await puppeteer.launch({
 			executablePath,
