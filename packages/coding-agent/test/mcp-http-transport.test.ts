@@ -516,8 +516,10 @@ describe("MCP Streamable HTTP transport timeouts", () => {
 	it("uses one deadline across delayed SSE headers and a stalled response body", async () => {
 		// Real time is required here: fake timers do not drive Bun's fetch/socket
 		// abort path, and elapsed time is the end-to-end contract under test.
-		const timeoutMs = 250;
-		const headerDelayMs = 160;
+		// The margins absorb a loaded host: headers must beat the deadline, and a
+		// deadline restarted at the headers would end at 1400ms, past the bound.
+		const timeoutMs = 1_000;
+		const headerDelayMs = 400;
 		server = Bun.serve({
 			port: 0,
 			async fetch() {
@@ -537,7 +539,7 @@ describe("MCP Streamable HTTP transport timeouts", () => {
 				failure: "timeout",
 				retryable: false,
 			});
-			expect(performance.now() - startedAt).toBeLessThan(timeoutMs + 100);
+			expect(performance.now() - startedAt).toBeLessThan(timeoutMs + 300);
 		} finally {
 			await transport.close();
 		}
