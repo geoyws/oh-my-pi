@@ -1257,23 +1257,19 @@ export class UiHelpers {
 
 	showNewVersionNotification(newVersion: string): void {
 		const title = "Update Available";
-		const prefix = `New version ${newVersion} is available. Run: `;
-		const command = "omp update";
+		const prefix = `New version ${newVersion} is available. Install the fork build from `;
+		const source = "geoyws/oh-my-pi on @@hal";
 		const native = noticeRow(
 			"info",
-			[
-				span("Update available", "strong"),
-				span(` · New version ${newVersion} is available. Run `),
-				span(command, "code"),
-			],
+			[span("Update available", "strong"), span(` · ${prefix}`), span(source, "code")],
 			{ icon: "download" },
 		);
 		this.ctx.present(
 			new TranscriptNotice(native, [
 				new DynamicBorder(text => theme.fg("warning", text)),
-				new Text(`${title}\n${prefix}${command}`, 1, 0).setStyleFn(
+				new Text(`${title}\n${prefix}${source}`, 1, 0).setStyleFn(
 					() =>
-						`${theme.bold(theme.fg("warning", title))}\n${theme.fg("muted", prefix)}${theme.fg("accent", command)}`,
+						`${theme.bold(theme.fg("warning", title))}\n${theme.fg("muted", prefix)}${theme.fg("accent", source)}`,
 				),
 				new DynamicBorder(text => theme.fg("warning", text)),
 			]),

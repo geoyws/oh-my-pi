@@ -674,7 +674,7 @@ async function fetchLatestManifest(
  * npm name. Version, dist, and install names all come from the final manifest
  * in the chain. This is the version source of package-manager installs (bun,
  * npm, Homebrew, mise, Nix); standalone binaries ask the build service
- * ({@link fetchBuild}) instead.
+ * (`fetchBuild` in `./build-service`) instead.
  *
  * The registry comes from the user's npm/bun configuration
  * ({@link loadNpmRegistryResolver}), so a configured feed is honored.

@@ -1,7 +1,7 @@
 /**
- * Resolve the npm registry `omp update` talks to from the user's own package
- * manager configuration, so a configured feed (corporate proxy, Artifactory,
- * Verdaccio, …) is honored for both the release lookup and the install.
+ * Resolve the npm registry from the user's own package manager configuration,
+ * so a configured feed (corporate proxy, Artifactory, Verdaccio, …) is honored
+ * by both the opt-in startup release lookup and the retained install helpers.
  *
  * Sources, first match wins, per package:
  * 1. Scoped registry for the package's scope: `@scope:registry` in the user
@@ -12,8 +12,8 @@
  *    (`$XDG_CONFIG_HOME/.bunfig.toml`, then `~/.bunfig.toml`).
  * 5. {@link DEFAULT_NPM_REGISTRY}.
  *
- * Project-level config is deliberately ignored: `omp update` modifies a global
- * install, and the working directory it runs from is incidental.
+ * Project-level config is deliberately ignored: the lookup and the helpers
+ * concern a global install, and the working directory omp runs from is incidental.
  */
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
@@ -252,8 +252,8 @@ function envLookup(env: Env, name: string): string | undefined {
 /**
  * Read a config file that usually does not exist. Uses `node:fs/promises` rather
  * than `Bun.file().text()`: on Windows, Bun's rejected read of a missing file
- * holds no loop handle, so the loop drains mid-await and `omp update` trips
- * the unsettled-entry guard (exit 1) before the release lookup completes.
+ * holds no loop handle, so the loop drains mid-await and the CLI trips the
+ * unsettled-entry guard (exit 1) before the release lookup completes.
  */
 async function readOptional(file: string): Promise<string | undefined> {
 	try {
